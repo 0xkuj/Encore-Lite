@@ -652,6 +652,8 @@ bool encore_needs_rewrite(const Bytes &original, const RewriteSettings &S, const
         if (e.weak || e.ordinal < 1 || e.ordinal > info.libraries.size() || !isSystem(e.library)) continue;
         const std::string leaf = encore_library_leaf(e.library), &n = e.name;
         if (S.splitOverlaySymbols.count(n)) continue;
+        // iOS 17.2 ends a program that calls these the usual way (../ios17/compat/ExceptionPorts17.c, only in the libraries from there on).
+        if (n.size() > 16 && !n.compare(n.size() - 16, 16, "_exception_ports") && S.forced.count(n)) return true;
         // A strong system import absent on iOS 16 (or named by the probe/catalog) aborts dyld unless rewritten.
         if (known(found.missing, leaf, n) || S.catalog.count(leaf + "\t" + n) ||
             (sys.listed(e.library) && !sys.has(e.library, n)))

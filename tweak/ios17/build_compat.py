@@ -181,6 +181,11 @@ OWN = ['_swift_task_isCurrentExecutor', '_swift_task_localValuePush', '_swift_ta
        '_$ss9TaskLocalC9withValue_9operation4file4lineqd__x_qd__yYaKXESSSutYaKlFTu',
        '_$s7SwiftUI5LabelVA2A4TextVRszAA5ImageVRs_rlE_06systemE0ACyAeGGAA18LocalizedStringKeyV_SStcfC',
        '_$s7SwiftUI5LabelVA2A4TextVRszAA5ImageVRs_rlE_06systemE0ACyAeGGqd___SStcSyRd__lufC', '_$encoreImageSystemName', '_$encoreImageSystemVariable']
+# iOS 17.2 and later end an app whose crash reporter asks for its exceptions the usual way.
+if tuple(map(int, VERSION.split('.'))) >= (17, 2):
+    CSOURCES.append('../tweak/ios17/compat/ExceptionPorts17.c')
+    ALWAYS.append('../tweak/ios17/compat/ExceptionPorts17.c')
+    OWN += ['_%s_%s_exception_ports' % (who, what) for who in ('task', 'thread') for what in ('set', 'swap')]
 STANDINS = ['_encore_async_stub', '_encore_async_fp_stub']
 
 

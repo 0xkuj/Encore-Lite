@@ -1,10 +1,12 @@
 // EncoreStore: show GET* in the App Store and redirect downloads to decrypt.day.
 //
 // Apps that are on the phone read OPEN and open, also where the App Store offers a download: it does so for apps that need a newer
-// iOS than the phone reports. When /private/var/tmp/encore-decryptday.on exists and the version spoof is off, the buttons that would
-// download an app read GET* and open the Encore Lite app.
+// iOS than the phone reports. With decrypt.day downloads on (DecryptDayMode.h) the buttons that would download an app read GET* and open the
+// Encore Lite app: all of them, or only those of apps for iOS 26 and 27, which iOS 16 cannot decrypt itself. The App Store does not say what
+// a button's app needs, so for the second its listing is looked up; until that is known the button is Apple's.
 //
 // OfferButton is a plain UIView whose taps the App Store handles elsewhere, so a tap recognizer on the button takes them first.
+#import "../DecryptDayMode.h"
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import "../Localization.h"
@@ -14,13 +16,7 @@
 #include <sys/sysctl.h>
 #include <unistd.h>
 
-static NSString *const kDecryptDayOn = @"/private/var/tmp/encore-decryptday.on";
 static NSString *const kSpoofOff    = @"/private/var/tmp/encore-installer.off";
-
-static BOOL active(void) {
-    return access(kDecryptDayOn.fileSystemRepresentation, F_OK) == 0
-        && access(kSpoofOff.fileSystemRepresentation, F_OK) == 0;
-}
 
 // ---- installed apps ----
 
@@ -80,7 +76,7 @@ static void readInstalledApps(void) {
 
 // ---- adam ID extraction ----
 
-static NSMutableDictionary *nameToAdamID(void) {
+static NSMutableDictionary *nameToListing(void) {
     static NSMutableDictionary *d;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ d = [NSMutableDictionary dictionary]; });
@@ -104,11 +100,13 @@ static NSString *escaped(NSString *s) {
     return [s stringByAddingPercentEncodingWithAllowedCharacters:plain];
 }
 
-static NSString *adamIDForAppName(NSString *name) {
+static NSHashTable<UIView *> *buttons;       // those laid out so far
+
+static NSDictionary *listingForAppName(NSString *name) {
     if (!name.length) return nil;
-    @synchronized (nameToAdamID()) {
-        NSString *cached = nameToAdamID()[name];
-        if (cached) return [cached isEqualToString:@""] ? nil : cached;
+    @synchronized (nameToListing()) {
+        NSDictionary *cached = nameToListing()[name];
+        if (cached) return cached.count ? cached : nil;
     }
     NSString *country = [NSLocale.currentLocale objectForKey:NSLocaleCountryCode] ?: @"US";
     NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"https://itunes.apple.com/search?term=%@&entity=software&limit=25&country=%@", escaped(name), country]];
@@ -119,19 +117,43 @@ static NSString *adamIDForAppName(NSString *name) {
         data = d; dispatch_semaphore_signal(sem);
     }] resume];
     dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 8 * NSEC_PER_SEC));
-    NSString *adamId = @"";
+    NSDictionary *listing = nil;
     if (data.length) {
         NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
         NSArray *results = [json isKindOfClass:NSDictionary.class] ? json[@"results"] : nil;
         // Only the app itself: the first result can be another one, and it would be installed.
         if ([results isKindOfClass:NSArray.class]) for (NSDictionary *app in results) {
-            if (![app[@"trackName"] isKindOfClass:NSString.class] || [app[@"trackName"] caseInsensitiveCompare:name] != NSOrderedSame) continue;
-            adamId = [NSString stringWithFormat:@"%@", app[@"trackId"]];
-            break;
+            if (![app isKindOfClass:NSDictionary.class] || ![app[@"trackName"] isKindOfClass:NSString.class] ||
+                [app[@"trackName"] caseInsensitiveCompare:name] != NSOrderedSame ||
+                ![app[@"trackId"] isKindOfClass:NSNumber.class] || ![app[@"bundleId"] isKindOfClass:NSString.class]) continue;
+            if (listing && ![listing[@"trackId"] isEqual:app[@"trackId"]]) return nil;
+            listing = app;
         }
     }
-    if (data.length) @synchronized (nameToAdamID()) { nameToAdamID()[name] = adamId; }
-    return adamId.length ? adamId : nil;
+    if (data.length) @synchronized (nameToListing()) { nameToListing()[name] = listing ?: @{}; }
+    return listing;
+}
+
+// Whether this app's current version is one that only decrypt.day has in a form iOS 16 can open. Asks for the listing if it is not known,
+// one app after the other: Apple answers only some twenty searches a minute. The buttons are laid out again with the answer.
+static BOOL needsDecryptDay(NSString *name) {        // main thread
+    static NSMutableDictionary<NSString *, NSDate *> *asked; static dispatch_queue_t queue;
+    if (!name.length) return NO;
+    NSDictionary *known;
+    @synchronized (nameToListing()) { known = nameToListing()[name]; }
+    if (known) { id minimum = known[@"minimumOsVersion"]; return [minimum isKindOfClass:NSString.class] && ELNeedsDecryptDay([minimum UTF8String]); }
+    if (!asked) { asked = [NSMutableDictionary dictionary]; queue = dispatch_queue_create("dev.px86.encore-lite.listings", DISPATCH_QUEUE_SERIAL); }
+    if (asked[name] && asked[name].timeIntervalSinceNow > -60) return NO;
+    asked[name] = NSDate.date;
+    dispatch_async(queue, ^{
+        if (!listingForAppName(name)) return;
+        dispatch_async(dispatch_get_main_queue(), ^{ for (UIView *button in buttons.allObjects) [button setNeedsLayout]; });
+    });
+    return NO;
+}
+static BOOL fromDecryptDay(NSString *name) {
+    const ELDecryptDayMode mode = ELDecryptDay();
+    return mode == ELDecryptDayAll || (mode == ELDecryptDayNewest && needsDecryptDay(name));
 }
 
 // ---- the button ----
@@ -156,7 +178,8 @@ static NSString *adamIDForAppName(NSString *name) {
     NSString *name = appNameNearButton(self.button);
     os_log(OS_LOG_DEFAULT, "EncoreStore: tap app='%{public}@'", name ?: @"(nil)");
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSString *adamID = adamIDForAppName(name);
+        NSDictionary *listing = listingForAppName(name);
+        NSString *adamID = [listing[@"trackId"] stringValue];
         if (!adamID) {
             os_log(OS_LOG_DEFAULT, "EncoreStore: no adam ID for '%{public}@'", name ?: @"?");
             dispatch_async(dispatch_get_main_queue(), ^{
@@ -248,7 +271,6 @@ static void show(EncoreStoreButton *state, NSString *text, UILabel *title, UIIma
     state.tap.enabled = YES;
 }
 
-static NSHashTable<UIView *> *buttons;       // those laid out so far
 static void refresh(void) {
     readInstalledApps();                    // a name lookup that ends calls this again, with nothing left to ask for
     for (UIView *button in buttons.allObjects) [button setNeedsLayout];
@@ -275,7 +297,7 @@ static void hookedLayout(UIView *self, SEL _cmd) {
     if (name && ![logged[name] isEqual:line]) { logged[name] = line; os_log(OS_LOG_DEFAULT, "EncoreStore: '%{public}@' %{public}@", name, line); }
     if (!download && !update) return;
 
-    if (!identifier && !active()) {         // the App Store's own business
+    if (!identifier && !fromDecryptDay(name)) {         // the App Store's own business
         if (before.shown && [title.text isEqualToString:before.shown]) title.text = text;
         before.shown = nil;
         return;
@@ -295,7 +317,7 @@ static void hookedLayout(UIView *self, SEL _cmd) {
 // The App Store keeps the list of updates it was given. After App Store compatibility was turned off, that still had the versions for a newer
 // iOS, and offered them. Ask for a new list once after each change of the switch.
 static void reloadUpdates(void) {
-    NSString *const key = @"EncoreLiteCompatibility", *now = access(kSpoofOff.fileSystemRepresentation, F_OK) == 0 ? @"off" : @"on";
+    NSString *const key = @"EncoreLiteCompatibility", *now = ELDecryptDay() == ELDecryptDayAll ? @"newest" : access(kSpoofOff.fileSystemRepresentation, F_OK) == 0 ? @"off" : @"on";
     if ([[NSUserDefaults.standardUserDefaults stringForKey:key] isEqual:now]) return;
     Class updates = objc_getClass("ASDUpdatesService"); SEL service = sel_registerName("defaultService"), reload = sel_registerName("reloadFromServer");
     if (![updates respondsToSelector:service]) return;
@@ -320,7 +342,7 @@ static void begin(void) {
                                                     usingBlock:^(NSNotification *note) { refresh(); reloadUpdates(); }];
         Method lay = class_getInstanceMethod(offer, @selector(layoutSubviews));
         if (lay) origLayout = method_setImplementation(lay, (IMP)hookedLayout);
-        os_log(OS_LOG_DEFAULT, "EncoreStore: loaded (decrypt.day=%d, spoofOff=%d)", active(), (int)(access(kSpoofOff.fileSystemRepresentation, F_OK) == 0));
+        os_log(OS_LOG_DEFAULT, "EncoreStore: loaded (decrypt.day=%d, spoofOff=%d)", (int)ELDecryptDay(), (int)(access(kSpoofOff.fileSystemRepresentation, F_OK) == 0));
         refresh();                              // buttons that were laid out before
         reloadUpdates();
     }

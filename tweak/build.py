@@ -10,6 +10,7 @@ components() lists everything.
 import hashlib
 import io
 import lzma
+import os
 import plistlib
 import shutil
 import subprocess
@@ -28,8 +29,8 @@ import dsc  # noqa: E402
 import rewrite_app  # noqa: E402
 from apple_platform import target_platform  # noqa: E402
 
-PATCHER = [HERE / 'patcher' / n for n in ('metallib.cpp', 'fixups.cpp', 'rewrite.cpp', 'exports.cpp', 'main.mm')]
-FLAGS = ['-O2', '-Wall', '-Werror', '-Wno-missing-field-initializers', '-framework', 'Foundation']
+PATCHER = [HERE / 'patcher' / n for n in ('metallib.cpp', 'fixups.cpp', 'rewrite.cpp', 'exports.cpp', 'ipa.cpp', 'main.mm')]
+FLAGS = ['-O2', '-Wall', '-Werror', '-Wno-missing-field-initializers', '-framework', 'Foundation', '-lz']
 SUPPORT = subprocess.check_output(['xcrun', '--show-sdk-path'], text=True).strip() + '/System/iOSSupport/'
 UIKIT = ('-iframework', SUPPORT + 'System/Library/Frameworks', '-isystem', SUPPORT + 'usr/include', '-framework', 'UIKit')
 TIME = 1797984000      # fixed, so the same inputs give the same package
@@ -153,6 +154,11 @@ def components(jailbreak, patcher, installer, launch, store, cellular, data):
         **{'usr/share/doc/encore-lite/' + p.name: p for p in sorted((ROOT / 'docs/licenses').iterdir())},
         **{DATA + p.name: p for p in sorted(data.iterdir())},
     }
+    if os.environ.get('ENCORE_ORCA_PLUGIN'):
+        orca = Path(os.environ['ENCORE_ORCA_PLUGIN'])
+        binaries[TWEAKS + 'EncoreOrca.dylib'] = orca / 'EncoreOrca.dylib'
+        texts[TWEAKS + 'EncoreOrca.plist'] = orca / 'EncoreOrca.plist'
+        texts['usr/share/doc/encore-lite/Orca-LICENSE'] = orca / 'Orca-LICENSE'
     files = {k: (v.read_bytes(), 0o755) for k, v in binaries.items()}
     files.update({k: (v.read_bytes(), 0o644) for k, v in texts.items()})
     # Apps that see the phone as it is (shims/mobile/JailbreakHiding.m).

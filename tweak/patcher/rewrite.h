@@ -48,12 +48,19 @@ struct RewriteSettings {
     std::string runtimeHooks;                                // the section this system's Swift reads replacements from; empty: leave it
 };
 
-struct RewriteReport { int redirected = 0, weakened = 0, standIns = 0; bool addedLibrary = false; };
+struct RewriteReport {
+    int redirected = 0, weakened = 0, standIns = 0;
+    bool addedLibrary = false, collectStandIns = false;
+    std::set<std::string> standInNames;
+};
 
 std::string encore_library_leaf(const std::string &path);
 bool encore_is_macho(const Bytes &data);
 bool encore_is_executable(const Bytes &data);
 bool encore_has_rpath(const Bytes &data, const std::string &rpath);
+// For an app that has to run without function hooks: its calls of two functions of the Swift runtime go to EncoreApps16, which otherwise hooks them
+// (packs.cpp). `own`: the image is EncoreApps16. An image that does not load that library stays as it is.
+Bytes encore_redirect_runtime(Bytes original, bool own);
 // How long the header is once the libraries in `paths` are loaded from there, and how long it can be.
 uint64_t encore_header_size(const Bytes &data, const std::map<std::string, std::string> &paths);
 uint64_t encore_header_room(const Bytes &data);

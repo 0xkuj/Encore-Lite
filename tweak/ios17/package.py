@@ -47,9 +47,9 @@ def patcher():
         run('clang++', *IOS, '-std=c++17', '-DENCORE_JAILBREAK=%d' % (2 if ROOTHIDE else 1), '-w', *(['-fobjc-arc'] if source.suffix == '.mm' else []), '-c', source, '-o', o)
         return o
     with ThreadPoolExecutor() as pool:
-        objects = list(pool.map(compile_, [ROOT / 'tweak/patcher' / n for n in ('metallib.cpp', 'fixups.cpp', 'rewrite.cpp', 'exports.cpp', 'main.mm')]))
+        objects = list(pool.map(compile_, [ROOT / 'tweak/patcher' / n for n in ('metallib.cpp', 'fixups.cpp', 'rewrite.cpp', 'exports.cpp', 'ipa.cpp', 'main.mm')]))
     out = WORK / 'encore-patch'
-    run('clang++', *IOS, *objects, '-framework', 'Foundation', '-o', out)
+    run('clang++', *IOS, *objects, '-framework', 'Foundation', '-lz', '-o', out)
     rights = plistlib.loads((ROOT / 'tweak/patcher/entitlements.plist').read_bytes())
     rights['com.apple.CommCenter.fine-grained'] = ['data-allowed-write']         # encore-patch network
     path = WORK / 'patcher-entitlements.plist'; path.write_bytes(plistlib.dumps(rights))
@@ -120,10 +120,10 @@ def main():
         for name in ('EncoreApps16.dylib', 'libswift_errno.dylib', 'libswift_stdio.dylib', 'libswift_signal.dylib'):        # the first as the shims look for it
             libraries['usr/lib/encore-lite/%s/%s' % (system, name)] = (library(compat / name.replace('EncoreApps16', 'EncoreApps17'), system + '/' + name), 0o755)
         texts.update({'usr/share/encore-lite/%s/%s' % (system, p.name): (p, 0o644) for p in sorted((compat / 'data').iterdir())})
-    # Not into the App Store's own app: what the hook does there is for iOS 16.
+    # Not into the App Store's own app or TestFlight: what the hook does there is for iOS 16.
     filter_ = WORK / 'EncoreInstaller.plist'; rules = plistlib.loads((ROOT / 'tweak/installer/EncoreInstaller.plist').read_bytes())
     for names in rules['Filter'].values():
-        for name in ('com.apple.AppStore', 'AppStore'):
+        for name in ('com.apple.AppStore', 'AppStore', 'com.apple.TestFlight', 'TestFlight'):
             if isinstance(names, list) and name in names: names.remove(name)
     filter_.write_bytes(plistlib.dumps(rules))
     files = {

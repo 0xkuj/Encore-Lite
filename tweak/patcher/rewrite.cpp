@@ -37,6 +37,13 @@ bool ends(const std::string &s, const std::string &p) { return s.size() >= p.siz
 bool isSystem(const std::string &p) { return starts(p, "/System/") || starts(p, "/usr/lib/"); }
 bool isLoad(uint32_t c) { return c == LC_DYLIB || c == LC_WEAK || c == LC_REEXPORT || c == LC_UPWARD || c == LC_LAZY; }
 
+// A saved probe can name an unavailable library without enumerating all its
+// imports. Do not apply that leaf name to a bundled framework or override a known export list.
+bool unavailable(const std::string &path, const std::string &leaf, const Findings &found, ExportSource &sys) {
+    return found.unavailable.count(leaf) && (starts(path, "/System/Library/") || starts(path, "/usr/lib/swift/")) &&
+           !sys.listed(path);
+}
+
 void eachCommand(const Bytes &d, const std::function<void(uint32_t cmd, uint32_t size, uint64_t at)> &body) {
     uint32_t n = load<uint32_t>(d, 16); uint64_t at = 32;
     for (uint32_t i = 0; i < n; i++) {
@@ -84,6 +91,7 @@ const std::map<std::string, std::string> kRenamed = {
     {"_$s9WidgetKit19IntentConfigurationV4kind6intent8provider7contentACyxq_GSS_xmqd__q_5EntryQyd__ctc0C0Qyd__RszAA0C16TimelineProviderRd__lufC", "_$encoreIntentConfiguration"},
     {"_$s7SwiftUI5ImageV10systemNameACSS_tcfC", "_$encoreImageSystemName"},
     {"_$s7SwiftUI5ImageV10systemName13variableValueACSS_SdSgtcfC", "_$encoreImageSystemVariable"},
+    {"_$s10Foundation19AttributedSubstringV13setAttributesyyAA18AttributeContainerVF", "_$encoreSetAttributes"},
     {"__availability_version_check", "_encore_availability_check"},
 };
 
@@ -230,6 +238,22 @@ uint64_t encore_header_room(const Bytes &d) {
         for (uint32_t i = 0, n = load<uint32_t>(d, at + 64); i < n; i++) note(load<uint32_t>(d, at + 72 + (uint64_t)i * 80 + 48));
     });
     return first;
+}
+
+Bytes encore_redirect_runtime(Bytes d, bool own) {
+    static const std::map<std::string, std::string> names = {{"_swift_getGenericMetadata", "_$encoreGenericMetadata"}, {"_swift_getWitnessTable", "_$encoreWitnessTable"}};
+    ImportTable table;
+    try { table = encore_parse_imports(d); } catch (const std::runtime_error &) { return d; }           // it imports nothing
+    uint32_t ordinal = 0;                                                               // 0: the image itself
+    for (size_t i = 0; i < table.libraries.size(); i++) if (ends(table.libraries[i], "/EncoreApps16.dylib")) ordinal = (uint32_t)i + 1;
+    if (!own && !ordinal) return d;
+    for (auto &e : table.entries) {
+        auto it = names.find(e.name);
+        if (it == names.end() || e.format < 1 || e.format > 3 || e.library != "/usr/lib/swift/libswiftCore.dylib") continue;
+        memset(d.data() + e.nameOffset, 0, e.name.size()); memcpy(d.data() + e.nameOffset, it->second.data(), it->second.size());
+        setOrdinal(d, e, own ? 0 : ordinal);
+    }
+    return d;
 }
 
 bool encore_is_encrypted(const Bytes &d) {
@@ -390,7 +414,11 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
         }
     });
 
-    auto linked = [&](const Import &e) { return e.ordinal >= 1 && e.ordinal <= libs.size(); };
+    // Probe and catalog entries identify system providers by leaf. Never apply
+    // them to a bundled framework that happens to share the same name.
+    auto eligible = [&](const Import &e) {
+        return e.ordinal >= 1 && e.ordinal <= libs.size() && (isSystem(e.library) || e.library == S.compatPath);
+    };
     auto inOverlay = [&](const std::string &leaf, const std::string &n) {
         if (known(found.overlay, leaf, n)) return true;
         return sys.has("/usr/lib/swift/libswift" + leaf + ".dylib", n) &&
@@ -398,7 +426,8 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
     };
     auto missingHere = [&](const Import &e, const std::string &leaf, bool overlay) {
         const std::string &path = e.library, &n = e.name;
-        if (overlay || absentFramework(path) || kUnmapped.count(leaf) || known(found.missing, leaf, n) || S.catalog.count(leaf + "\t" + n)) return true;
+        if (overlay || absentFramework(path) || kUnmapped.count(leaf) || known(found.missing, leaf, n) ||
+            unavailable(path, leaf, found, sys) || S.catalog.count(leaf + "\t" + n)) return true;
         return isSystem(path) && sys.listed(path) && !sys.has(path, n) &&
                !S.splitOverlaySymbols.count(n);
     };
@@ -406,7 +435,8 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
     auto movedProvider = [&](const Import &e) -> std::string {
         const std::string &path = e.library, &n = e.name;
         if (path == S.compatPath || !isSystem(path) || inExports(n)) return "";
-        if (sys.listed(path) ? sys.has(path, n) : !known(found.missing, encore_library_leaf(path), n)) return "";
+        const auto leaf = encore_library_leaf(path);
+        if (sys.listed(path) ? sys.has(path, n) : !(known(found.missing, leaf, n) || unavailable(path, leaf, found, sys))) return "";
         // iOS 18 split SwiftUI in two. Xcode links the half through the whole, other tools name it directly.
         if (encore_library_leaf(path) == "SwiftUICore" && sys.has(kSwiftUI, n)) return kSwiftUI;
         if (starts(n, "_$s")) for (auto &o : sys.overlays()) if (sys.has(o, n)) return o;
@@ -416,7 +446,7 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
     auto returnedTo = [&](const Import &e) -> std::string {
         const std::string &n = e.name;
         if (e.library != S.compatPath || inExports(n) || reexported(n)) return "";
-        for (auto &l : libs) if (l != S.compatPath && sys.has(l, n)) return l;
+        for (auto &l : libs) if (l != S.compatPath && isSystem(l) && sys.has(l, n)) return l;
         for (auto &o : found.overlay) if (o.second.count(n)) return "/usr/lib/swift/libswift" + o.first + ".dylib";
         if (starts(n, "_$s")) for (auto &o : sys.overlays()) if (sys.has(o, n)) return o;
         return "";
@@ -429,7 +459,7 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
     if (std::none_of(info.entries.begin(), info.entries.end(), [](const Import &e) { return e.name == "_$s10FinanceKit0A5StoreC8DataTypeO09financialD0yA2EmFWC"; }))
         forced.erase("_$s10FinanceKit0A5StoreC15isDataAvailableySbAC0E4TypeOFZ");
     for (auto &e : info.entries) {
-        if (!linked(e)) continue;
+        if (!eligible(e)) continue;
         if (!e.weak && !(forced.count(e.name) && inExports(e.name))) {
             std::string leaf = encore_library_leaf(e.library);
             if (inOverlay(leaf, e.name) && !inExports(e.name) && !reexportOverlays.count(leaf)) directOverlays.insert(leaf);
@@ -467,6 +497,7 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
     std::string own;                                         // this library's own name
     eachCommand(data, [&](uint32_t cmd, uint32_t, uint64_t at) { if (cmd == LC_ID) own = encore_library_leaf(cstring(data, at + load<uint32_t>(data, at + 8))); });
     for (auto &e : info.entries) {
+        if (!eligible(e)) continue;
         auto it = kRenamed.find(e.name);
         if (it == kRenamed.end() || e.format == 4) continue;
         std::string replacement = it->second;
@@ -485,11 +516,11 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
     // Base names of async function pointers (...Tu). A missing one left NULL crashes the caller
     // before any feature guard, so both it and the function it names go to a generic nil stub.
     std::set<std::string> tuBases;
-    for (auto &e : info.entries) if (ends(e.name, "Tu")) tuBases.insert(e.name.substr(0, e.name.size() - 2));
+    for (auto &e : info.entries) if (eligible(e) && ends(e.name, "Tu")) tuBases.insert(e.name.substr(0, e.name.size() - 2));
 
     auto overlayOrdinal = [&](const std::string &path) { return reexportOverlays.count(overlayLeaf(path)) ? compat : ordinalOf.at(path); };
     for (auto &e : info.entries) {
-        if (!linked(e)) continue;
+        if (!eligible(e)) continue;
         const std::string leaf = encore_library_leaf(e.library); const std::string &n = e.name;
         if (kSplitOverlays.count(leaf) && S.splitOverlaySymbols.count(n)) { if (e.weak) setWeak(data, e, false); continue; }
         if (std::string back = returnedTo(e); !back.empty()) { setOrdinal(data, e, overlayLeaf(back).empty() ? ordinalOf.at(back) : overlayOrdinal(back)); continue; }
@@ -532,7 +563,8 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
     try {
         ImportTable now = encore_parse_imports(data);
         std::map<std::string, uint32_t> byLeaf;
-        for (size_t i = 0; i < now.libraries.size(); i++) byLeaf.emplace(encore_library_leaf(now.libraries[i]), (uint32_t)i + 1);
+        for (size_t i = 0; i < now.libraries.size(); i++)
+            if (isSystem(now.libraries[i])) byLeaf.emplace(encore_library_leaf(now.libraries[i]), (uint32_t)i + 1);
         for (auto &e : now.entries) {                        // undo an earlier run's
             if (!e.weak || e.ordinal != compat || !starts(e.name, "_$s") || inExports(e.name) || reexported(e.name)) continue;
             std::string module = mangledModule(e.name);
@@ -546,7 +578,9 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
             auto &e = now.entries[i];
             if (!e.weak || e.ordinal == compat || e.ordinal < 1 || e.ordinal > now.libraries.size() || !isSystem(e.library)) continue;
             if (!plainFunction(e.name) || !kStandInModules.count(mangledModule(e.name)) || inExports(e.name)) continue;
-            bool absent = sys.listed(e.library) ? !sys.has(e.library, e.name) : known(found.missing, encore_library_leaf(e.library), e.name);
+            const auto leaf = encore_library_leaf(e.library);
+            bool absent = sys.listed(e.library) ? !sys.has(e.library, e.name) :
+                          known(found.missing, leaf, e.name) || unavailable(e.library, leaf, found, sys);
             if (absent && !reexported(e.name)) candidates.push_back(i);
         }
         if (!candidates.empty()) {
@@ -554,6 +588,12 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
             stubUse(data, only, used);
             for (uint32_t i : candidates) if (only.count(i) || (starts(now.entries[i].name, "_$s") && used.count(i))) {
                 setOrdinal(data, now.entries[i], compat); report.standIns++;
+                // Only system imports from the approved Swift modules reach here. Bound the
+                // output and reject control characters in names supplied by the binary.
+                const auto &name = now.entries[i].name;
+                if (report.collectStandIns && report.standInNames.size() < 32 && name.size() <= 256 &&
+                    name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_$") == std::string::npos)
+                    report.standInNames.insert(name);
             }
         }
         for (uint64_t at : unneeded(data, encore_parse_imports(data).entries, sys)) store<uint32_t>(data, at, LC_WEAK);
@@ -655,7 +695,7 @@ bool encore_needs_rewrite(const Bytes &original, const RewriteSettings &S, const
         // iOS 17.2 ends a program that calls these the usual way (../ios17/compat/ExceptionPorts17.c, only in the libraries from there on).
         if (n.size() > 16 && !n.compare(n.size() - 16, 16, "_exception_ports") && S.forced.count(n)) return true;
         // A strong system import absent on iOS 16 (or named by the probe/catalog) aborts dyld unless rewritten.
-        if (known(found.missing, leaf, n) || S.catalog.count(leaf + "\t" + n) ||
+        if (known(found.missing, leaf, n) || unavailable(e.library, leaf, found, sys) || S.catalog.count(leaf + "\t" + n) ||
             (sys.listed(e.library) && !sys.has(e.library, n)))
             return true;
     }

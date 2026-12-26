@@ -33,10 +33,19 @@ public struct ScrollGeometry: Equatable, CustomDebugStringConvertible {
 }
 
 @frozen public enum ScrollPhase: Equatable, CustomDebugStringConvertible {
-    public var debugDescription: String { "ScrollPhase.\(self)" }
+    public var debugDescription: String {
+        switch self {
+        case .idle: return "ScrollPhase.idle"
+        case .tracking: return "ScrollPhase.tracking"
+        case .interacting: return "ScrollPhase.interacting"
+        case .decelerating: return "ScrollPhase.decelerating"
+        case .animating: return "ScrollPhase.animating"
+        }
+    }
     case idle, tracking, interacting, decelerating, animating
     public var isScrolling: Bool {
-        @_silgen_name("$s7SwiftUI11ScrollPhaseO11isScrollingSbvg") get { self != .idle }
+        @_silgen_name("$s7SwiftUI11ScrollPhaseO11isScrollingSbvg")
+        get { self != .idle }
     }
     public static func ==(lhs: Self, rhs: Self) -> Bool {
         switch (lhs, rhs) {

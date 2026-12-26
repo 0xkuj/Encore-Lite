@@ -57,6 +57,7 @@ static inline NSString *ELReason(NSString *reason) {
         };
         suffixes = @{
             @" is still encrypted": @" 仍处于加密状态",
+            @" is not one that Encore Lite patches": @" 不是 Encore Lite 会打补丁的 App",
             @" cannot be read": @" 无法读取",
             @" is not installed": @" 尚未安装",
             @" is not patched": @" 尚未打补丁",

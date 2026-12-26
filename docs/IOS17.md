@@ -52,7 +52,7 @@ Apps that require iOS 26 cannot run.
 - **The control app gets permission for the network.** iPhones made for mainland China ask for each app, but may not ask for one that a
   jailbreak installed. `encore-patch network` allows it once, on those iPhones only; `encore-patch network always` does it on any.
   This has not been tried on such an iPhone.
-- decrypt.day downloads, and the App Store page without its "Requires iOS" banner, are for iOS 16 only.
+- decrypt.day downloads, exporting an app as an IPA, TestFlight betas, and the App Store page without its "Requires iOS" banner are for iOS 16 only.
 
 `/private/var/tmp/encore-installer.off` turns the hook off, as on iOS 16.
 

@@ -13,6 +13,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from parity_macho import APPS  # noqa: E402
+from standalone import APPS as STANDALONE  # noqa: E402
 
 
 def main():
@@ -24,9 +25,13 @@ def main():
     each = [('parity', ['parity_macho.py']), ('relocate', ['relocate.py']), ('embed', ['embed_macho.py']),
             ('update', ['update.py', '--old', old]), ('update-embed', ['update.py', '--old', old, '--embed'])]
     jobs = [('localization', ['localization.py']), ('waiting', ['waiting.py']), ('instructions', ['instructions.py']), ('metallib', ['parity_metallib.py'])]
+    jobs.append(('firmware', ['firmware.py']))
     jobs += [('classic ' + app, ['classic_fixups.py', str(HERE.parents[1] / 'local/rewrite' / app / 'decrypted')])
              for app in ('com.airbnb.app', 'com.ubercab.UberClient', 'com.duolingo.DuolingoMobile', 'com.getdropbox.Dropbox')]
+    jobs.append(('extension stand-ins', ['extension_standins.py']))
+    jobs += [('renames', ['renames.py'])] + [('standalone ' + app, ['standalone.py', app]) for app in STANDALONE]
     jobs += [('%s %s' % (name, app), [*command, app]) for app in APPS for name, command in each]
+    jobs.append(('unavailable', ['unavailable.py']))
 
     def run(job):
         name, command = job

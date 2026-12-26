@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT = ROOT / 'build/sdk'
 SWIFT = '/usr/lib/swift/'
 FRAMEWORKS = '/System/Library/Frameworks/'
-MODULES = ('SwiftUI', 'UIKit', 'AppIntents', 'WidgetKit', 'Foundation',
+MODULES = ('SwiftUI', 'UIKit', 'AppIntents', 'WidgetKit', 'Foundation', 'CloudKit',
            'CoreGraphics', 'Network', 'PhotosUI', 'HealthKit', 'Accessibility',
            'DeveloperToolsSupport', 'libswiftCore', 'libswift_Concurrency', 'libswiftDispatch')
 OVERLAYS = ('UIKit', 'CoreGraphics', 'Network', 'PhotosUI', 'HealthKit')
@@ -59,6 +59,13 @@ def provider_map(sdk, old, library):
     result = {}
     for module in MODULES:
         declaration = old / (Path(path_for(module)).name + '.tbd')
+        if module == 'CloudKit' and not declaration.is_file():
+            # Older input sets did not need CloudKit.tbd. Only CKSyncEngine
+            # and its delegate are known here to be new in iOS 17.
+            for symbol in public_api(sdk, module) & exports:
+                if symbol.startswith(('_$s8CloudKit12CKSyncEngineC', '_$s8CloudKit20CKSyncEngineDelegate')):
+                    result[path_for(module), symbol] = SHARED
+            continue
         if not declaration.is_file():
             raise ValueError(f'Missing declaration {declaration}')
         system = names(declaration)

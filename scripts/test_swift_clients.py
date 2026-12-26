@@ -34,6 +34,7 @@ CLIENTS = {'control-widget': 'widgets/ControlWidget.swift',
            'older-section': 'mobile/OlderSection.swift',
            'section': 'mobile/ExpandedSection.swift', 'encore-section': 'mobile/ExpandedSection.swift',
            'async-errors': 'mobile/AsyncErrors.swift', 'sort-paths': 'mobile/SortPaths.swift',
+           'set-attributes': 'mobile/SetAttributes.swift',
            'url-parts': 'mobile/URLParts.swift', 'system-url-parts': 'mobile/URLParts.swift',
            'plots': 'mobile/Plots.swift', 'sync-engine': 'mobile/SyncEngine.swift', 'shortcuts': 'intents/Shortcuts.swift'}
 
@@ -127,6 +128,10 @@ def build(work, name, sdk, symbols, link):
         selected |= imports & set((ROOT / 'shims/mobile/forced.txt').read_text().split())
         if len([s for s in selected if '10Foundation3URLV' in s and '14percentEncoded' in s]) != 6:
             raise ValueError('Expected the six parts of a URL')
+    if name == 'set-attributes':        # the patcher renames the apps' import to this (kRenamed in rewrite.cpp)
+        selected.add('_$encoreSetAttributes')
+        if not selected <= imports:
+            raise ValueError('Expected the replacement of setAttributes')
     if name == 'finance':
         prefix = '_$s10FinanceKit0A5StoreC'
         selected = {prefix + s for s in ('Ma', '8DataTypeOMa', '8DataTypeO09financialD0yA2EmFWC',

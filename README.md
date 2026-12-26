@@ -8,6 +8,7 @@ cache as ordinary libraries.
 
 There is a package for Sileo at <https://repo.px86.dev>. It adapts apps on the phone, right after the App Store installs them, and
 covers apps that work with iOS 16's own SwiftUI. It comes for rootful, rootless and RootHide jailbreaks, for any chip.
+It can also export an adapted app as an IPA that runs without the package.
 See [docs/TWEAK.md](docs/TWEAK.md).
 
 A separate package runs apps that require iOS 18 on iOS 17.0 to 17.3.1 with a rootless or RootHide jailbreak: see [docs/IOS17.md](docs/IOS17.md).

@@ -1,27 +1,54 @@
-// -[UICollectionView performBatchUpdates:completion:] on a list with a diffable data source.
-//
-// Apps call it without changing any items, to have a new layout animated (Muse, when its side menu opens). iOS 16.0 raises an exception
-// for the call itself, and later versions only for the changes a data source of this kind has to make. It lets the data source's own
-// updates pass, and marks them with _performDiffableUpdate:, which puts the mark back as it was. _isConnectedToDiffableDataSource reads
-// the flag that UIKit's check reads. The class of the data source does not tell: Swift's is not a subclass of the Objective-C one
-// (until 0.4.5 it was asked, so this did nothing for Grok and Muse).
-#import <UIKit/UIKit.h>
-#include <objc/message.h>
+// Muse animates a new layout without changing the items (side menu: collection, Ideas: table).
+// iOS 16.0 checks performBatchUpdates:completion: itself. Let UIKit mark the call as a diffable
+// update and restore the previous state, just as it does for the data source's own updates.
+#import <Foundation/Foundation.h>
 #include <objc/runtime.h>
 
-static void (*original)(UICollectionView *, SEL, void (^)(void), void (^)(BOOL));
+// The Swift data sources are not subclasses of the Objective-C ones. Collections expose the flag
+// directly. On iOS 16.0 tables instead ask the data source via _UIDiffableDataSourceIdentifying.
+@protocol EncoreBatchView
+- (void)performBatchUpdates:(void (^)(void))updates completion:(void (^)(BOOL))completion;
+- (void)_performDiffableUpdate:(void (^)(void))updates;
+- (BOOL)_isConnectedToDiffableDataSource;
+- (id)dataSource;
+- (BOOL)_isDiffableDataSource;
+@end
 
-static void performBatchUpdates(UICollectionView *self, SEL s, void (^updates)(void), void (^completion)(BOOL)) {
-    static SEL marked, connected; static dispatch_once_t once;
-    dispatch_once(&once, ^{ marked = sel_registerName("_performDiffableUpdate:"); connected = sel_registerName("_isConnectedToDiffableDataSource"); });
-    if (![self respondsToSelector:marked] || ![self respondsToSelector:connected] || !((BOOL (*)(id, SEL))objc_msgSend)(self, connected)) {
-        original(self, s, updates, completion);
-        return;
+typedef void (*Batch)(id, SEL, void (^)(void), void (^)(BOOL));
+static Batch collectionBatch, tableBatch;
+
+static void collectionUpdates(id view, SEL cmd, void (^updates)(void), void (^completion)(BOOL)) {
+    if ([view respondsToSelector:@selector(_performDiffableUpdate:)] &&
+        [view respondsToSelector:@selector(_isConnectedToDiffableDataSource)] && [view _isConnectedToDiffableDataSource]) {
+        [view _performDiffableUpdate:^{ collectionBatch(view, cmd, updates, completion); }];
+    } else {
+        collectionBatch(view, cmd, updates, completion);
     }
-    ((void (*)(id, SEL, void (^)(void)))objc_msgSend)(self, marked, ^{ original(self, s, updates, completion); });
 }
 
-__attribute__((constructor)) static void install(void) {
-    Method m = class_getInstanceMethod(objc_getClass("UICollectionView"), @selector(performBatchUpdates:completion:));
-    if (m) original = (void *)method_setImplementation(m, (IMP)performBatchUpdates);
+static void tableUpdates(id view, SEL cmd, void (^updates)(void), void (^completion)(BOOL)) {
+    id source = [view dataSource];
+    if ([view respondsToSelector:@selector(_performDiffableUpdate:)] &&
+        [source respondsToSelector:@selector(_isDiffableDataSource)] && [source _isDiffableDataSource]) {
+        [view _performDiffableUpdate:^{ tableBatch(view, cmd, updates, completion); }];
+    } else {
+        tableBatch(view, cmd, updates, completion);
+    }
 }
+
+static void installBatchUpdates(Class collection, Class table, NSOperatingSystemVersion version) {
+    SEL selector = @selector(performBatchUpdates:completion:);
+    Method m = class_getInstanceMethod(collection, selector);
+    if (m) collectionBatch = (Batch)method_setImplementation(m, (IMP)collectionUpdates);
+    if (version.majorVersion == 16 && version.minorVersion == 0) {
+        m = class_getInstanceMethod(table, selector);
+        if (m) tableBatch = (Batch)method_setImplementation(m, (IMP)tableUpdates);
+    }
+}
+
+#ifndef ENCORE_BATCH_TEST
+__attribute__((constructor)) static void install(void) {
+    installBatchUpdates(objc_getClass("UICollectionView"), objc_getClass("UITableView"),
+                        NSProcessInfo.processInfo.operatingSystemVersion);
+}
+#endif

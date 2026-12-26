@@ -82,17 +82,7 @@ static void installWebKit(void) {
     }, "v@:@@?", YES);
 }
 
-static void installEventKit(void) {
-    const char *names[] = {"requestFullAccessToEventsWithCompletion:", "requestWriteOnlyAccessToEventsWithCompletion:",
-                           "requestFullAccessToRemindersWithCompletion:"};
-    for (int i = 0; i < 3; i++) {
-        NSUInteger type = i == 2 ? 1 : 0;       // EKEntityTypeEvent, EKEntityTypeReminder
-        add("EKEventStore", names[i], ^(id store, void (^done)(BOOL, NSError *)) {
-            ((void (*)(id, SEL, NSUInteger, id))objc_msgSend)(store, sel_registerName("requestAccessToEntityType:completion:"),
-                                                              type, done);
-        }, "v@:@?", NO);
-    }
-}
+#include "EventKitAccess.h"
 
 // duration and bounce, as iOS 17 defines them, in the mass/stiffness/damping iOS 16 takes.
 static void spring(double duration, double bounce, double *stiffness, double *damping) {
@@ -224,7 +214,11 @@ static void installAppSelectorGaps(void) {
     Method classMethod = class_getClassMethod(object, forwarding);
     if (classMethod) gOriginalClass = (id (*)(id, SEL, SEL))method_setImplementation(classMethod, (IMP)forwardMissingClass);
     // The frameworks of the classes below are loaded by the app's own links, after this library.
-    dispatch_block_t install = ^{ installWebKit(); installEventKit(); installAnimation(); installLocale(); installMisc(); installAccessibility(); };
+    dispatch_block_t install = ^{
+        installWebKit();
+        installEventKit(^id(NSString *key) { return [NSBundle.mainBundle objectForInfoDictionaryKey:key]; });
+        installAnimation(); installLocale(); installMisc(); installAccessibility();
+    };
     install();
     dispatch_async(dispatch_get_main_queue(), install);
 }

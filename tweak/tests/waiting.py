@@ -46,6 +46,7 @@ with tempfile.TemporaryDirectory() as folder:
         'from Apple': (app('f', identifier='com.apple.x'), 0), 'given up': (app('g'), 0), 'failed': (app('r'), 2), 'failed, patched since': (app('s', code=program(0)), 0),
         'no program': (app('h', code=None), 0), 'cut off': (app('i', code=program(1)[:40]), 0), 'not a program': (app('j', code=b'x' * 99), 0),
         'decrypted': (app('n', code=program(0), identifier='marked'), 1), 'decrypted, for 14': (app('o', '14.0', program(0), 'marked'), 1),
+        'decrypted, for 27': (app('u', '27.0', program(0), 'marked'), 1),
         'being replaced': (app('q', code=program(0), identifier='replaced'), 0), 'marked, but encrypted and for 14': (app('p', '14.0', program(1), 'marked'), 0),
         'bad command': (app('k', code=program(1, size=4000)), 0), 'odd version': (app('l', minimum=18), 0), 'missing': (root / 'm/App.app', 0),
     }

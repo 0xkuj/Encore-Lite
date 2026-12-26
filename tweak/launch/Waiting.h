@@ -59,12 +59,13 @@ static BOOL encoreWaitsOn(NSString *app, NSString *state, NSString *marks, uint3
     NSString *minimum = info[@"MinimumOSVersion"], *program = info[@"CFBundleExecutable"], *identifier = info[@"CFBundleIdentifier"];
     for (id value in @[minimum ?: @0, program ?: @0, identifier ?: @0]) if (![value isKindOfClass:NSString.class]) return NO;
     const uint32_t required = ELVersionNumber(minimum);
-    if (required >= (26u << 16) || ELAppleIdentifier(identifier)) return NO;      // as in automaticPass
+    if (ELAppleIdentifier(identifier)) return NO;       // as in automaticPass
     uint32_t built; BOOL encrypted = encoreProgram([app stringByAppendingPathComponent:program], &built);
     // Installed from decrypt.day: not encrypted, but marked until it is signed again (waitingMark in patcher/main.mm).
     // The mark names the copy that is being replaced, if there is one.
     NSString *replaced = [NSString stringWithContentsOfFile:[marks stringByAppendingPathComponent:identifier] encoding:NSUTF8StringEncoding error:nil];
     if (!encrypted && replaced && ![plain(replaced) isEqual:plain(app)]) return YES;
+    if (required >= (26u << 16)) return NO;             // encrypted in a way iOS 16 cannot open: nobody will patch it
     // Keep this in sync with installedApps in patcher/main.mm.
     if (built && built <= host) return NO;
     return encrypted && required > host;

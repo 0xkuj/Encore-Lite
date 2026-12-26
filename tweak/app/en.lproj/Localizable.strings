@@ -14,8 +14,12 @@
 "store.enabled" = "The App Store sees iOS 18.7, so it offers apps that need iOS 17 or 18. Turn this off to keep apps from updating to versions that have to be patched.";
 "store.disabled" = "The App Store sees iOS %@. Apps that need a newer one cannot be downloaded or updated. The list of updates changes the next time you open the App Store.";
 "store.downloads" = "decrypt.day downloads";
-"store.downloads.on" = "Apps that need a newer iOS show GET* in the App Store, which installs a decrypted copy from decrypt.day instead of Apple's. This works with App Store compatibility off.";
-"store.downloads.off" = "Downloads go through the App Store. Turn this on to get apps that need a newer iOS from decrypt.day.";
+"store.downloads.none" = "Off";
+"store.downloads.newest" = "iOS 26 and 27 apps only";
+"store.downloads.all" = "All apps";
+"store.downloads.on" = "Every app shows GET* in the App Store, which installs a decrypted copy from decrypt.day instead of Apple's.";
+"store.downloads.off" = "Downloads go through the App Store. Apps that need iOS 26 or 27 can only come from decrypt.day, because iOS 16 cannot decrypt them.";
+"store.downloads.newest.hint" = "Apps whose current version needs iOS 26 or 27 show GET* in the App Store, which installs a decrypted copy from decrypt.day. All other apps come from Apple.";
 "updates" = "Update patches automatically";
 "updates.on" = "When a new version of Encore Lite patches differently, it updates all patched apps by itself, one after the other.";
 "updates.off" = "After an update of Encore Lite, patched apps keep their older patch until you choose Update All Patches, or tap one and choose Update Patch. Newly installed apps are still patched by themselves.";
@@ -32,6 +36,11 @@
 "apps.libraries" = "Reinstall Libraries";
 "apps.update" = "Update Patch";
 "apps.restore" = "Restore App Store Version";
+"export" = "Export Patched IPA";
+"export.share" = "Share Exported IPA";
+"export.title" = "Export %@?";
+"export.hint" = "This makes a decrypted, patched IPA that runs without Encore Lite, on this version of iOS 16 or a later one. Install it with TrollStore or a signing tool of your choice.\n\nSome apps also need the function hooks of a jailbreak and may crash without one. The app closes while it is exported.";
+"export.confirm" = "Export";
 "apps.skip" = "Don’t Patch This App";
 "restore.title" = "Restore %@?";
 "restore.warning" = "The app closes and gets its App Store files back. Unless it works on this iOS by itself, it will not open until you patch it again. Its data stays.";
@@ -54,6 +63,7 @@
 "step.checking" = "Checking compatibility…";
 "step.signing" = "Signing…";
 "step.installing" = "Installing changes…";
+"step.exporting" = "Exporting…";
 "step.patching" = "Patching…";
 "step.decrypting" = "Decrypting…";
 "step.restoring" = "Restoring…";
@@ -134,7 +144,7 @@
 "install.patchError" = "The app is installed but could not be made ready: %@";
 "install.timeout" = "The app is installed, but preparing it is taking too long. Export the logs to see why.";
 "install.invalid" = "The download is not an app iOS can read.";
-"install.version" = "This app needs iOS %@. Encore Lite adapts apps up to iOS 18.";
+"install.version" = "This app needs iOS %@. Turn on decrypt.day downloads to install it.";
 "install.start" = "Installing…";
 "install.prepareError" = "Could not prepare the installation.";
 "install.prepare" = "Preparing the app for this iPhone…";

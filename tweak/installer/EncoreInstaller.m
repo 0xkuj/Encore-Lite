@@ -5,6 +5,7 @@
 // the App Store and TestFlight for their local compatibility checks.
 // Create /private/var/tmp/encore-installer.off to get the system's own behaviour back.
 #import "../AppStoreConnect.h"
+#import "../DecryptDayMode.h"
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
 #include <objc/message.h>
@@ -14,11 +15,22 @@
 
 // The newest version whose apps iOS 16 can decrypt: apps that require iOS 26 come only with newer FairPlay data.
 static NSString *const kVersion = @"18.7", *const kBuild = @"22H20";
+// Those come from decrypt.day, once the App Store offers them.
+static NSString *const kNewestVersion = @"27.2", *const kNewestBuild = @"24B156";
 
 static BOOL enabled(void) { return access("/private/var/tmp/encore-installer.off", F_OK) != 0; }
 
 // Apps from decrypt.day (tweak/store) are installed with the version spoof off.
-static BOOL installs(void) { return enabled() || access("/private/var/tmp/encore-decryptday.on", F_OK) == 0; }
+static BOOL installs(void) { return enabled() || ELDecryptDay() != ELDecryptDayOff; }
+
+// What Apple is told when an app is asked for, nil for the truth. If only the newest apps come from decrypt.day, the others come from Apple, which
+// must not send a version for iOS 26: this phone could not open it.
+static BOOL asksForNewest(void) { return ELDecryptDay() == ELDecryptDayAll; }
+static NSString *storeVersion(void) { return asksForNewest() ? kNewestVersion : enabled() ? kVersion : nil; }
+static NSString *storeBuild(void) { return asksForNewest() ? kNewestBuild : enabled() ? kBuild : nil; }
+// What the App Store's pages are told, which decide whether there is a button to tap.
+static NSString *pageVersion(void) { return ELDecryptDay() != ELDecryptDayOff ? kNewestVersion : enabled() ? kVersion : nil; }
+static BOOL madeUp(id value) { return [@[kVersion, kNewestVersion, kBuild, kNewestBuild] containsObject:value]; }
 
 static IMP hook(Class cls, const char *name, id block) {
     Method m = cls ? class_getInstanceMethod(cls, sel_registerName(name)) : NULL;
@@ -111,7 +123,7 @@ static NSURLRequest *storeVersionRequest(NSURLRequest *request, NSDictionary *sy
     NSPropertyListFormat format = NSPropertyListXMLFormat_v1_0;
     NSMutableDictionary *body = [NSPropertyListSerialization propertyListWithData:request.HTTPBody options:NSPropertyListMutableContainers format:&format error:nil];
     if (![body isKindOfClass:NSDictionary.class]) return request;
-    NSString *version = kVersion, *build = kBuild;
+    NSString *version = storeVersion() ?: kVersion, *build = storeBuild() ?: kBuild;
     BOOL apple = ELApplePurchase(body);
     if (paused && !apple) return request;
     if (apple) {
@@ -126,12 +138,12 @@ static NSURLRequest *storeVersionRequest(NSURLRequest *request, NSDictionary *sy
     }
     BOOL changed = NO;
     for (NSString *key in @[@"osVersion", @"mtOsVersion"]) {
-        if (!body[key] || [body[key] isEqual:version] || (apple && ![body[key] isEqual:kVersion])) continue;
+        if (!body[key] || [body[key] isEqual:version] || (apple && !madeUp(body[key]))) continue;
         body[key] = version;
         changed = YES;
     }
     for (NSString *key in @[@"osBuildNumber", @"mtOsBuildNumber"]) {
-        if (!body[key] || [body[key] isEqual:build] || (apple && ![body[key] isEqual:kBuild])) continue;
+        if (!body[key] || [body[key] isEqual:build] || (apple && !madeUp(body[key]))) continue;
         body[key] = build;
         changed = YES;
     }
@@ -143,12 +155,12 @@ static NSURLRequest *storeVersionRequest(NSURLRequest *request, NSDictionary *sy
     return copy;
 }
 
-static BOOL overrideStoreVersion(void) { return enabled() && !ELConnectActive(); }
+static BOOL overrideStoreVersion(void) { return storeVersion() && !ELConnectActive(); }
 
 static NSURLRequest *withStoreVersion(NSURLRequest *request) {
     NSURL *url = request.URL;
     NSString *host = url.host.lowercaseString;
-    if (!enabled() || ![url.scheme.lowercaseString isEqual:@"https"] || ![url.lastPathComponent isEqual:@"buyProduct"] ||
+    if (!storeVersion() || ![url.scheme.lowercaseString isEqual:@"https"] || ![url.lastPathComponent isEqual:@"buyProduct"] ||
         !([host isEqual:@"buy.itunes.apple.com"] || [host hasSuffix:@".buy.itunes.apple.com"]) || !request.HTTPBody.length) return request;
     return storeVersionRequest(request, nil, ELConnectActive());
 }
@@ -156,10 +168,13 @@ static NSURLRequest *withStoreVersion(NSURLRequest *request) {
 static void hookStore(void) {
     dlopen("/System/Library/PrivateFrameworks/AppleMediaServices.framework/AppleMediaServices", RTLD_LAZY);
     Class device = object_getClass(objc_getClass("AMSDevice")), session = objc_getClass("AMSURLSession");
-    for (NSArray *pair in @[@[@"productVersion", kVersion], @[@"buildVersion", kBuild]]) {
-        SEL s = NSSelectorFromString(pair[0]); NSString *newer = pair[1];
+    for (NSString *name in @[@"productVersion", @"buildVersion"]) {
+        SEL s = NSSelectorFromString(name); const BOOL build = [name isEqual:@"buildVersion"];
         __block IMP old = NULL;
-        old = hook(device, sel_getName(s), ^id(id self) { return overrideStoreVersion() ? newer : ((id (*)(id, SEL))old)(self, s); });
+        old = hook(device, sel_getName(s), ^id(id self) {
+            NSString *newer = overrideStoreVersion() ? build ? storeBuild() : storeVersion() : nil;
+            return newer ?: ((id (*)(id, SEL))old)(self, s);
+        });
     }
     {
         SEL s = sel_registerName("dataTaskWithRequest:completionHandler:");
@@ -189,14 +204,14 @@ static NSInteger number(id value) {     // a JSValue
 // page when it is not. Only they get the newer answer: the App Store's own code goes on seeing the real version.
 static void hookPages(void) {
     dlopen("/System/Library/PrivateFrameworks/JetEngine.framework/JetEngine", RTLD_LAZY);
-    NSArray<NSString *> *newest = [kVersion componentsSeparatedByString:@"."];
-    const NSInteger newestMajor = newest[0].integerValue, newestMinor = newest[1].integerValue;
     SEL s = sel_registerName("isOSAtLeast:::");
     __block IMP old = NULL;
     old = hook(objc_getClass("JetEngine.JSHostObject"), sel_getName(s), ^BOOL(id self, id major, id minor, id patch) {
         if (((BOOL (*)(id, SEL, id, id, id))old)(self, s, major, minor, patch)) return YES;
-        const NSInteger wanted = number(major);
-        return overrideStoreVersion() && (wanted < newestMajor || (wanted == newestMajor && number(minor) <= newestMinor));
+        NSArray<NSString *> *newest = ELConnectActive() ? nil : [pageVersion() componentsSeparatedByString:@"."];
+        if (!newest) return NO;
+        const NSInteger wanted = number(major), newestMajor = newest[0].integerValue, newestMinor = newest[1].integerValue;
+        return (wanted < newestMajor || (wanted == newestMajor && number(minor) <= newestMinor));
     });
 }
 

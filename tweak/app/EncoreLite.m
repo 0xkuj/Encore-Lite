@@ -1,7 +1,7 @@
 // Encore Lite: the app that controls Encore Lite on the phone.
 //
 //   App Store compatibility   the switch EncoreInstaller asks: while the file kOffFile exists the phone reports its real iOS
-//   decrypt.day downloads     while on, the App Store offers apps that need a newer iOS from decrypt.day (DecryptDay.m, Install.m)
+//   decrypt.day downloads     off, only for apps for iOS 26 and 27, or for all that need a newer iOS (DecryptDay.m, Install.m)
 //   Update patches automatically   while off, patched apps wait for the user after an update of Encore Lite
 //   Apps                      those that need a newer iOS and what became of them, with Patch and Restore for each
 //   Live Log                  what encore-patch and its decryption helper write, as they write it
@@ -11,8 +11,9 @@
 //   Export Logs               one zip of Encore's logs and the crash reports that concern it
 //
 // It runs as mobile and changes no app itself. encore-patch says what there is in files (report in patcher/main.mm) and does what this
-// app asks for: a file in kChoices, named after the app, that says "adapt", "leave", "discard" or "libraries"; or "clean" or "clear-logs" (serveRequests there).
+// app asks for: a file in kChoices, named after the app, that says "adapt", "leave", "discard" or "libraries" or "export"; or "clean" or "clear-logs" (serveRequests there).
 #import "../AppStoreConnect.h"
+#import "../DecryptDayMode.h"
 #import "../../shims/common/SystemVersion.h"
 #import <UIKit/UIKit.h>
 #import <UserNotifications/UserNotifications.h>
@@ -30,7 +31,7 @@
 #include <objc/message.h>
 
 static NSString *const kOffFile = @"/private/var/tmp/encore-installer.off";
-static NSString *const kDecryptDayOn = @"/private/var/tmp/encore-decryptday.on";
+static NSString *const kExports = @"/private/var/tmp/encore-exports";       // exportApp in patcher/main.mm
 static NSString *const kCrashes = @"/private/var/mobile/Library/Logs/CrashReporter";
 static NSString *const kChoices = @"/private/var/tmp/encore-choices";       // read by serveRequests in patcher/main.mm
 
@@ -112,8 +113,19 @@ static NSString *settle(NSMutableDictionary<NSString *, NSDate *> *asked) {
 static BOOL reportsNewer(void) { return access(kOffFile.fileSystemRepresentation, F_OK) != 0; }
 // EncoreStore, which shows GET*, works on iOS 16 only.
 static BOOL hasDecryptDay(void) { return NSProcessInfo.processInfo.operatingSystemVersion.majorVersion == 16; }
-static BOOL decryptDayOn(void) { return !access(kDecryptDayOn.fileSystemRepresentation, F_OK); }
-// The other switches are on without their file; decrypt.day is on with it.
+static NSString *decryptDayName(void) { return @[@"off", @"iOS 26 and 27", @"all"][ELDecryptDay()]; }       // for the logs
+static NSString *setDecryptDay(ELDecryptDayMode mode) {
+    if (mode == ELDecryptDayOff) return unlink(EL_DECRYPT_DAY_FILE) && errno != ENOENT ? @(strerror(errno)) : nil;
+    // Written beside it first: the App Store may look at any time.
+    const char *next = EL_DECRYPT_DAY_FILE ".new", *text = mode == ELDecryptDayNewest ? "newest" : "all";
+    unlink(next);
+    int fd = open(next, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0644);
+    if (fd < 0) return @(strerror(errno));
+    const BOOL whole = write(fd, text, strlen(text)) == (ssize_t)strlen(text);
+    if (close(fd) || !whole || rename(next, EL_DECRYPT_DAY_FILE)) { NSString *why = @(strerror(errno)); unlink(next); return why; }
+    return nil;
+}
+// The switches are on without their file.
 static NSString *setSwitch(NSString *file, BOOL on) {
     if (on) return unlink(file.fileSystemRepresentation) && errno != ENOENT ? @(strerror(errno)) : nil;
     int fd = open(file.fileSystemRepresentation, O_CREAT | O_WRONLY | O_CLOEXEC, 0644);
@@ -285,7 +297,7 @@ static void removeZips(void) {
 static NSURL *exportLogs(void) {
     Zip *zip = [Zip new]; NSArray *apps = appList(); struct utsname machine; uname(&machine);
     NSMutableString *summary = [NSMutableString stringWithFormat:@"Encore Lite %@\nDate: %@\nModel: %s\niOS: %@\nApp Store compatibility: %@\ndecrypt.day downloads: %@\nAutomatic updates: %@\nJailbreak: %@\n",
-        packageVersion(), NSDate.date, machine.machine, UIDevice.currentDevice.systemVersion, reportsNewer() ? @"on" : @"off", decryptDayOn() ? @"on" : @"off", updatesByItself() ? @"on" : @"off", jailbreakName()];
+        packageVersion(), NSDate.date, machine.machine, UIDevice.currentDevice.systemVersion, reportsNewer() ? @"on" : @"off", decryptDayName(), updatesByItself() ? @"on" : @"off", jailbreakName()];
     NSDictionary *active = workingNow();
     NSDate *started = active[@"stepStarted"];
     if (active && [started isKindOfClass:NSDate.class])
@@ -815,13 +827,15 @@ static NSString *const kClear = @"logs";    // a request without an app
     NSDictionary *_working;
     NSMutableDictionary<NSString *, NSDate *> *_asked;      // and when
     NSCache<NSString *, UIImage *> *_icons;
-    UISwitch *_switch, *_decryptDay, *_updates;
+    UISwitch *_switch, *_updates;
+    UIButton *_decryptDay;                      // a menu with the three choices
+    NSMutableSet<NSString *> *_offered;         // exported files the share sheet was opened for
     DownloadVC *_download;
     NSTimer *_timer;
     BOOL _exporting;
 }
 - (instancetype)init {
-    if ((self = [super initWithStyle:UITableViewStyleInsetGrouped])) { _asked = [NSMutableDictionary dictionary]; _icons = [NSCache new]; }
+    if ((self = [super initWithStyle:UITableViewStyleInsetGrouped])) { _asked = [NSMutableDictionary dictionary]; _icons = [NSCache new]; _offered = [NSMutableSet set]; }
     return self;
 }
 - (void)viewDidLoad {
@@ -830,8 +844,9 @@ static NSString *const kClear = @"logs";    // a request without an app
     self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
     _switch = [UISwitch new];
     [_switch addTarget:self action:@selector(switched) forControlEvents:UIControlEventValueChanged];
-    _decryptDay = [UISwitch new];
-    [_decryptDay addTarget:self action:@selector(switchedDecryptDay) forControlEvents:UIControlEventValueChanged];
+    _decryptDay = [UIButton buttonWithType:UIButtonTypeSystem];
+    _decryptDay.showsMenuAsPrimaryAction = YES;
+    _decryptDay.titleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
     _updates = [UISwitch new];
     [_updates addTarget:self action:@selector(switchedUpdates) forControlEvents:UIControlEventValueChanged];
 
@@ -855,7 +870,7 @@ static NSString *const kClear = @"logs";    // a request without an app
 - (void)resume {
     [self pause];
     _timer = [NSTimer scheduledTimerWithTimeInterval:1 target:self selector:@selector(refresh) userInfo:nil repeats:YES];
-    _switch.on = reportsNewer(); _decryptDay.on = decryptDayOn(); _updates.on = updatesByItself();
+    _switch.on = reportsNewer(); [self showDecryptDay]; _updates.on = updatesByItself();
     [self refresh];
 }
 - (void)pause { [_timer invalidate]; _timer = nil; }
@@ -868,6 +883,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     if (error.length) [self tell:EL(@"error.operation") because:error];
     _apps = apps; _working = working;
     if (changed) [self.tableView reloadData];
+    [self offerExports];
 }
 - (void)tell:(NSString *)title because:(NSString *)message {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
@@ -881,10 +897,26 @@ static NSString *const kClear = @"logs";    // a request without an app
     if (error) { [_switch setOn:reportsNewer() animated:YES]; [self tell:EL(@"error.setting") because:error]; }
     [self.tableView reloadData];
 }
-- (void)switchedDecryptDay {
-    NSString *error = setSwitch(kDecryptDayOn, !_decryptDay.on);
-    if (error) { [_decryptDay setOn:decryptDayOn() animated:YES]; [self tell:EL(@"error.setting") because:error]; }
-    [self.tableView reloadData];
+- (void)showDecryptDay {
+    const ELDecryptDayMode now = ELDecryptDay();
+    NSArray *names = @[EL(@"store.downloads.none"), EL(@"store.downloads.newest"), EL(@"store.downloads.all")];
+    NSMutableArray *choices = [NSMutableArray array];
+    for (NSUInteger mode = 0; mode < names.count; mode++) {
+        UIAction *choice = [UIAction actionWithTitle:names[mode] image:nil identifier:nil handler:^(UIAction *action) {
+            NSString *error = setDecryptDay((ELDecryptDayMode)mode);
+            if (error) [self tell:EL(@"error.setting") because:error];
+            [self showDecryptDay];
+            [self.tableView reloadData];
+        }];
+        choice.state = mode == now ? UIMenuElementStateOn : UIMenuElementStateOff;
+        [choices addObject:choice];
+    }
+    _decryptDay.menu = [UIMenu menuWithTitle:@"" children:choices];
+    NSMutableAttributedString *title = [[NSMutableAttributedString alloc] initWithString:[names[now] stringByAppendingString:@" "] attributes:@{NSFontAttributeName: _decryptDay.titleLabel.font}];
+    UIImage *arrows = [UIImage systemImageNamed:@"chevron.up.chevron.down" withConfiguration:[UIImageSymbolConfiguration configurationWithTextStyle:UIFontTextStyleFootnote]];
+    [title appendAttributedString:[NSAttributedString attributedStringWithAttachment:[NSTextAttachment textAttachmentWithImage:[arrows imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]]]];
+    [_decryptDay setAttributedTitle:title forState:UIControlStateNormal];
+    [_decryptDay sizeToFit];
 }
 // From the App Store's GET* button (openURL below).
 - (void)startDecryptDownload:(NSString *)input name:(NSString *)name {
@@ -978,6 +1010,7 @@ static NSString *const kClear = @"logs";    // a request without an app
         if ([step isEqual:@"Checking"]) return EL(@"step.checking");
         if ([step isEqual:@"Signing"]) return EL(@"step.signing");
         if ([step isEqual:@"Installing"]) return EL(@"step.installing");
+        if ([step isEqual:@"Exporting"]) return EL(@"step.exporting");
         if ([step isEqual:@"Patching"]) return EL(@"step.patching");
         if ([step isEqual:@"Decrypting"]) return EL(@"step.decrypting");
         if ([step isEqual:@"Restoring"]) return EL(@"step.restoring");
@@ -1012,9 +1045,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     if (section == SectionLogs) return EL(@"logs.hint");
     if (section == SectionFiles || section == SectionConnect) return nil;
     if (section == SectionApps) return _apps.count ? EL(@"apps.hint") : nil;
-    if (section == SectionDecryptDay) return !hasDecryptDay() ? nil : _decryptDay.on
-        ? EL(@"store.downloads.on")
-        : EL(@"store.downloads.off");
+    if (section == SectionDecryptDay) return !hasDecryptDay() ? nil : @[EL(@"store.downloads.off"), EL(@"store.downloads.newest.hint"), EL(@"store.downloads.on")][ELDecryptDay()];
     if (section == SectionUpdates) return _updates.on ? EL(@"updates.on")
         : EL(@"updates.off");
     return _switch.on ? EL(@"store.enabled")
@@ -1155,6 +1186,10 @@ static NSString *const kClear = @"logs";    // a request without an app
         [sheet addAction:[UIAlertAction actionWithTitle:EL(@"apps.update") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [self ask:identifier to:@"adapt"]; }]];
     if ([app[@"restorable"] boolValue])
         [sheet addAction:[UIAlertAction actionWithTitle:EL(@"apps.restore") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) { [self confirmRestoring:app]; }]];
+    if ([@[@"patched", @"outdated", @"waiting", @"restored", @"failed"] containsObject:state])
+        [sheet addAction:[UIAlertAction actionWithTitle:EL(@"export") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [self confirmExporting:app]; }]];
+    NSString *exported = [self exportedFile:identifier];
+    if (exported) [sheet addAction:[UIAlertAction actionWithTitle:EL(@"export.share") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [self shareExport:exported]; }]];
     // For an app that runs without Encore Lite: nothing to put back, only not to patch it.
     if ([@[@"waiting", @"failed"] containsObject:state])
         [sheet addAction:[UIAlertAction actionWithTitle:EL(@"apps.skip") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [self ask:identifier to:@"leave"]; }]];
@@ -1169,7 +1204,40 @@ static NSString *const kClear = @"logs";    // a request without an app
     [alert addAction:[UIAlertAction actionWithTitle:EL(@"restore") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) { [self ask:app[@"id"] to:@"leave"]; }]];
     [self presentViewController:alert animated:YES completion:nil];
 }
+- (void)confirmExporting:(NSDictionary *)app {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:EL(@"export.title"), app[@"name"]]
+        message:EL(@"export.hint") preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:EL(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:EL(@"export.confirm") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [self ask:app[@"id"] to:@"export"]; }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+// What encore-patch made for this app, if it is still there. It removes such files after a day.
+- (NSString *)exportedFile:(NSString *)identifier {
+    NSDictionary *result = [NSDictionary dictionaryWithContentsOfFile:stateFile(@"result.plist")][identifier];
+    NSString *file = [result isKindOfClass:NSDictionary.class] && [result[@"action"] isEqual:@"export"] ? text(result[@"file"]) : @"";
+    return [file.stringByDeletingLastPathComponent isEqual:kExports] && !access(file.fileSystemRepresentation, R_OK) ? file : nil;
+}
+- (void)offerExports {
+    if (_troubleshooting || !self.view.window || self.presentedViewController || self.tabBarController.presentedViewController) return;
+    for (NSString *identifier in [NSDictionary dictionaryWithContentsOfFile:stateFile(@"result.plist")]) {
+        NSString *file = [self exportedFile:identifier];
+        if (!file || [_offered containsObject:file] || _asked[identifier]) continue;
+        [self shareExport:file];
+        return;
+    }
+}
+- (void)shareExport:(NSString *)file {
+    [_offered addObject:file];
+    UIActivityViewController *share = [[UIActivityViewController alloc] initWithActivityItems:@[[NSURL fileURLWithPath:file]] applicationActivities:nil];
+    share.popoverPresentationController.sourceView = self.view;
+    share.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 1, 1);
+    share.completionWithItemsHandler = ^(UIActivityType type, BOOL completed, NSArray *items, NSError *error) {
+        if (completed) unlink(file.fileSystemRepresentation);       // it can have a gigabyte
+    };
+    [self presentViewController:share animated:YES completion:nil];
+}
 - (void)ask:(NSString *)identifier to:(NSString *)action {
+    if ([action isEqual:@"export"]) { NSString *old = [self exportedFile:identifier]; if (old) { unlink(old.fileSystemRepresentation); [_offered removeObject:old]; } }
     NSDate *now = NSDate.date;
     NSString *error = ask(identifier, action);
     if (error) { [self tell:EL(@"error.request") because:error]; return; }

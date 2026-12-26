@@ -1,4 +1,5 @@
 #import "../AppStoreConnect.h"
+#import "../DecryptDayMode.h"
 #import "../Localization.h"
 #import "Install.h"
 #include <fcntl.h>
@@ -139,7 +140,8 @@ void EncoreInstallIPA(NSString *ipa, NSString *itemID, NSString *name, NSString 
         NSString *identifier = text(info[@"CFBundleIdentifier"]), *minimum = text(info[@"MinimumOSVersion"]), *error = nil;
         if (!identifier.length || [identifier containsString:@"/"] || [identifier hasPrefix:@"."]) error = EL(@"install.invalid");
         else if (ELAppleIdentifier(identifier) || [itemID isEqual:ELConnectItem]) error = EL(@"connect.official");
-        else if (minimum.intValue >= 26) error = [NSString stringWithFormat:EL(@"install.version"), minimum];
+        // iOS 16 cannot open the encryption of apps for iOS 26 and 27, so those are taken only from decrypt.day, which has them decrypted.
+        else if (ELNeedsDecryptDay(minimum.UTF8String) && ELDecryptDay() == ELDecryptDayOff) error = [NSString stringWithFormat:EL(@"install.version"), minimum];
         else {
             NSMutableDictionary *metadata = [@{@"itemId": @(itemID.longLongValue), @"softwareVersionBundleId": identifier, @"kind": @"software",
                                                // Which release this is, in Apple's own numbering, is not known. Without a number the App Store

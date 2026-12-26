@@ -12,6 +12,7 @@ components() lists everything.
 import hashlib
 import io
 import lzma
+import os
 import plistlib
 import shutil
 import subprocess
@@ -155,6 +156,11 @@ def components(jailbreak, patcher, installer, launch, store, cellular, data):
         **{'usr/share/doc/encore-lite/' + p.name: p for p in sorted((ROOT / 'docs/licenses').iterdir())},
         **{DATA + p.name: p for p in sorted(data.iterdir())},
     }
+    if os.environ.get('ENCORE_ORCA_PLUGIN'):
+        orca = Path(os.environ['ENCORE_ORCA_PLUGIN'])
+        binaries[TWEAKS + 'EncoreOrca.dylib'] = orca / 'EncoreOrca.dylib'
+        texts[TWEAKS + 'EncoreOrca.plist'] = orca / 'EncoreOrca.plist'
+        texts['usr/share/doc/encore-lite/Orca-LICENSE'] = orca / 'Orca-LICENSE'
     files = {k: (v.read_bytes(), 0o755) for k, v in binaries.items()}
     files.update({k: (v.read_bytes(), 0o644) for k, v in texts.items()})
     # Apps that see the phone as it is (shims/mobile/JailbreakHiding.m).

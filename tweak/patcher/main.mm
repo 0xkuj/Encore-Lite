@@ -25,7 +25,6 @@
 #include <copyfile.h>
 #include <dlfcn.h>
 #include <fcntl.h>
-#include <objc/message.h>
 #include <objc/runtime.h>
 #include <signal.h>
 #include <spawn.h>
@@ -1084,19 +1083,26 @@ static void makeStandalone(NSString *copy, NSString *executable, bool again, con
     writeSigned(changes, copy);
     if (!looksLikeMacho([copy stringByAppendingPathComponent:executable])) fail(@"its program could not be rewritten");
 }
-// Extensions of kinds iOS 16 does not know. EncoreInstaller has them accepted; without it the whole app is refused.
-static NSArray<NSString *> *unknownExtensions(NSString *identifier) {
-    NSMutableArray *out = [NSMutableArray array];
+// Extensions of kinds iOS 16 does not know. EncoreInstaller has them accepted; without it the whole app is refused ("AppexBundleUnknownExtensionPoint-
+// Identifier"). Claude's helper for widgets has a kind of its own, and Muse's contact provider one of iOS 18.
 #if !TARGET_OS_OSX
-    dlopen("/System/Library/Frameworks/CoreServices.framework/CoreServices", RTLD_LAZY);
-    Class records = objc_getClass("LSApplicationRecord"); SEL make = sel_registerName("initWithBundleIdentifier:allowPlaceholder:error:");
-    auto get = [](id object, const char *name) -> id { SEL s = sel_registerName(name); return [object respondsToSelector:s] ? ((id (*)(id, SEL))objc_msgSend)(object, s) : nil; };
-    id record = [records instancesRespondToSelector:make] ? ((id (*)(id, SEL, id, BOOL, NSError **))objc_msgSend)([records alloc], make, identifier, NO, NULL) : nil;
-    if (!record) fail(@"iOS does not say which extensions %@ has", identifier);
-    for (id extension in get(record, "applicationExtensionRecords"))
-        if (!text(get(get(extension, "extensionPointRecord"), "name")).length) if (NSURL *url = get(extension, "URL")) [out addObject:url.lastPathComponent];
+@interface NSObject (ExtensionPoint)
+- (instancetype)initWithIdentifier:(NSString *)identifier platform:(int)platform error:(NSError **)error;       // LSExtensionPointRecord
+@end
 #endif
-    return out;
+static bool knownKind(NSString *extension) {
+    NSDictionary *info = infoOf(extension), *old = info[@"NSExtension"], *now = info[@"EXAppExtensionAttributes"];
+    NSString *kind = text([old isKindOfClass:NSDictionary.class] ? old[@"NSExtensionPointIdentifier"] : nil);
+    if (!kind.length) kind = text([now isKindOfClass:NSDictionary.class] ? now[@"EXExtensionPointIdentifier"] : nil);
+    if (!kind.length) return false;
+#if TARGET_OS_OSX
+    return true;
+#else
+    dlopen("/System/Library/Frameworks/CoreServices.framework/CoreServices", RTLD_LAZY);
+    Class points = objc_getClass("LSExtensionPointRecord");
+    if (![points instancesRespondToSelector:@selector(initWithIdentifier:platform:error:)]) fail(@"iOS does not say which extensions it knows");
+    return [[points alloc] initWithIdentifier:kind platform:2 /* iOS */ error:nil] != nil;
+#endif
 }
 // The folder is in a place where anyone may put a link instead. It is opened once, and is ours or not used.
 static int exportFolder() {
@@ -1135,8 +1141,7 @@ static NSString *exportApp(const App &a) {
             if (status || !looksLikeMacho([copy stringByAppendingPathComponent:a.executable])) fail(@"decryption failed (%d)", status);
         } else if (copyfile(a.path.fileSystemRepresentation, copy.fileSystemRepresentation, nullptr, COPYFILE_ALL | COPYFILE_RECURSIVE | COPYFILE_CLONE)) fail(@"cannot copy the app: %s", strerror(errno));
 
-        NSArray *unknown = unknownExtensions(a.identifier);
-        for (NSString *extension in extensionsOf(copy)) if ([unknown containsObject:extension.lastPathComponent]) {
+        for (NSString *extension in extensionsOf(copy)) if (!knownKind([copy stringByAppendingPathComponent:extension])) {
             say(@"  %@: left out, iOS 16 does not know its kind", extension); remove([copy stringByAppendingPathComponent:extension]);
         }
         for (NSString *rel in filesBelow(copy)) @autoreleasepool {

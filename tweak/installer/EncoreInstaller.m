@@ -1,7 +1,7 @@
 // EncoreInstaller: let iOS 16 download and install apps that require iOS 17 or 18.
 //
 // Loaded into installd and its helpers, where the installer compares an app's minimum version with the system's, and
-// into appstored, where the App Store tells Apple which version to send. Apps from Apple are left alone. Also loaded into
+// into appstored, where the App Store tells Apple which version to send. Apple apps default to the native path. Also loaded into
 // the App Store itself, whose pages compare an app's minimum version with the system's.
 // Create /private/var/tmp/encore-installer.off to get the system's own behaviour back.
 #import "../AppStoreConnect.h"
@@ -27,10 +27,15 @@ static IMP hook(Class cls, const char *name, id block) {
 
 // ------------------------------------------------------------------------------------------------- installing
 
-static BOOL thirdParty(id bundle) {
+static NSString *bundleID(id bundle) {
     SEL s = @selector(identifier);
     NSString *identifier = [bundle respondsToSelector:s] ? ((id (*)(id, SEL))objc_msgSend)(bundle, s) : nil;
-    return [identifier isKindOfClass:NSString.class] && identifier.length && !ELAppleIdentifier(identifier);
+    return [identifier isKindOfClass:NSString.class] ? identifier : nil;
+}
+
+static BOOL thirdParty(id bundle) {
+    NSString *identifier = bundleID(bundle);
+    return identifier.length && !ELAppleIdentifier(identifier);
 }
 
 // The installer also compares with 2.9.9 to recognize old Apple Watch layouts. That answer has to stay as it is.
@@ -40,6 +45,22 @@ static BOOL allow(BOOL answer, id bundle, id version, NSError *__autoreleasing *
     if (answer || watchLayoutTest(version) || !installs() || !thirdParty(bundle)) return answer;
     if (error) *error = nil;
     return YES;
+}
+
+// Only the OS comparison can return MIInstallerErrorDomain 9 here. All
+// metadata, identity and signature validation remains with the installer.
+static BOOL connectVersionError(NSString *identifier, NSError *error) {
+    return [identifier isEqual:ELConnectBundle] && [error.domain isEqual:@"MIInstallerErrorDomain"] && error.code == 9;
+}
+
+static BOOL versionResult(BOOL answer, id bundle, id version, NSError *why, NSError *__autoreleasing *error) {
+    if (answer) return YES;
+    if (error) *error = why;
+    if (!watchLayoutTest(version) && connectVersionError(bundleID(bundle), why) && enabled() && ELConnectTrying()) {
+        if (error) *error = nil;
+        return YES;
+    }
+    return allow(NO, bundle, version, error);
 }
 
 // Whether no app has the identifier of this extension.
@@ -65,21 +86,27 @@ static void hookInstaller(void) {
         SEL s = sel_registerName("isApplicableToOSVersion:error:");
         __block IMP old = NULL;
         old = hook(bundle, sel_getName(s), ^BOOL(id self, id os, Error error) {
-            return allow(((BOOL (*)(id, SEL, id, Error))old)(self, s, os, error), self, os, error);
+            NSError *why = nil;
+            BOOL ok = ((BOOL (*)(id, SEL, id, Error))old)(self, s, os, &why);
+            return versionResult(ok, self, os, why, error);
         });
     }
     {
         SEL s = sel_registerName("isMinimumOSVersion:applicableToOSVersion:error:");
         __block IMP old = NULL;
         old = hook(bundle, sel_getName(s), ^BOOL(id self, id minimum, id os, Error error) {
-            return allow(((BOOL (*)(id, SEL, id, id, Error))old)(self, s, minimum, os, error), self, os, error);
+            NSError *why = nil;
+            BOOL ok = ((BOOL (*)(id, SEL, id, id, Error))old)(self, s, minimum, os, &why);
+            return versionResult(ok, self, os, why, error);
         });
     }
     {
         SEL s = sel_registerName("_isMinimumOSVersion:applicableToOSVersion:requiredOS:error:");
         __block IMP old = NULL;
         old = hook(bundle, sel_getName(s), ^BOOL(id self, id minimum, id os, unsigned long long required, Error error) {
-            return allow(((BOOL (*)(id, SEL, id, id, unsigned long long, Error))old)(self, s, minimum, os, required, error), self, os, error);
+            NSError *why = nil;
+            BOOL ok = ((BOOL (*)(id, SEL, id, id, unsigned long long, Error))old)(self, s, minimum, os, required, &why);
+            return versionResult(ok, self, os, why, error);
         });
     }
     {   // Extension points that iOS 16 does not know.
@@ -107,12 +134,12 @@ static void hookInstaller(void) {
 // ----------------------------------------------------------------------------------------------- downloading
 
 // The request that asks for an app names the system version in its body.
-static NSURLRequest *storeVersionRequest(NSURLRequest *request, NSDictionary *system, BOOL paused) {
+static NSURLRequest *storeVersionRequest(NSURLRequest *request, NSDictionary *system, BOOL paused, BOOL trial) {
     NSPropertyListFormat format = NSPropertyListXMLFormat_v1_0;
     NSMutableDictionary *body = [NSPropertyListSerialization propertyListWithData:request.HTTPBody options:NSPropertyListMutableContainers format:&format error:nil];
     if (![body isKindOfClass:NSDictionary.class]) return request;
     NSString *version = kVersion, *build = kBuild;
-    BOOL apple = ELApplePurchase(body);
+    BOOL apple = ELApplePurchase(body) && (paused || !trial || !ELConnectPurchase(body));
     if (paused && !apple) return request;
     if (apple) {
         // A cloud redownload may reuse metadata prepared before the pause.
@@ -150,7 +177,7 @@ static NSURLRequest *withStoreVersion(NSURLRequest *request) {
     NSString *host = url.host.lowercaseString;
     if (!enabled() || ![url.scheme.lowercaseString isEqual:@"https"] || ![url.lastPathComponent isEqual:@"buyProduct"] ||
         !([host isEqual:@"buy.itunes.apple.com"] || [host hasSuffix:@".buy.itunes.apple.com"]) || !request.HTTPBody.length) return request;
-    return storeVersionRequest(request, nil, ELConnectActive());
+    return storeVersionRequest(request, nil, ELConnectActive(), ELConnectTrying());
 }
 
 static void hookStore(void) {

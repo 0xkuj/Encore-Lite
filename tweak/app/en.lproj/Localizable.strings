@@ -149,7 +149,8 @@
 "crashes.unknown" = "Unknown reason";
 
 "connect.options" = "Compatible version and web access";
-"connect.hint" = "App Store Connect 3.3.1 requires iOS 17. In the App Store, tap your profile, open Purchased and tap the cloud next to App Store Connect. Choose Download if Apple offers a compatible version. Otherwise, use the website.";
+"connect.hint" = "App Store Connect 3.3.1 requires iOS 17. With App Store compatibility on, try the experimental install for two minutes. Missing frameworks can prevent launch. To request an older version, use your actual iOS version and tap the cloud in Purchased. Availability depends on Apple.";
+"connect.trial" = "Try compatible install (2 min)";
 "connect.store" = "Open App Store (use real iOS for 2 min)";
 "connect.pauseFailed" = "Could not pause the App Store version override. Turn off compatibility and try again.";
 "connect.web" = "Open App Store Connect on the Web";

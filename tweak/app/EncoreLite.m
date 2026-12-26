@@ -893,7 +893,10 @@ static NSString *const kClear = @"logs";    // a request without an app
 }
 - (void)switched {
     NSString *error = setSwitch(kOffFile, _switch.on);
-    if (!error && ELConnectActive()) unlink(ELConnectWindow.fileSystemRepresentation);
+    if (!error) {
+        unlink(ELConnectWindow.fileSystemRepresentation);
+        unlink(ELConnectTrial.fileSystemRepresentation);
+    }
     if (error) { [_switch setOn:reportsNewer() animated:YES]; [self tell:EL(@"error.setting") because:error]; }
     [self.tableView reloadData];
 }
@@ -963,8 +966,25 @@ static NSString *const kClear = @"logs";    // a request without an app
                 [self tell:EL(@"error.operation") because:name];
         }]];
     }
+    if (connect && !compatible && reportsNewer()) {
+        [alert addAction:[UIAlertAction actionWithTitle:EL(@"connect.trial") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            unlink(ELConnectWindow.fileSystemRepresentation);
+            NSError *error = nil;
+            if (!reportsNewer() || ![NSData.data writeToFile:ELConnectTrial options:NSDataWritingAtomic error:&error] || !ELConnectTrying()) {
+                [self tell:EL(@"error.setting") because:error.localizedDescription ?: EL(@"store.compatibility")];
+                return;
+            }
+            [UIApplication.sharedApplication openURL:[NSURL URLWithString:ELConnectListing] options:@{} completionHandler:^(BOOL opened) {
+                if (!opened) {
+                    unlink(ELConnectTrial.fileSystemRepresentation);
+                    [self tell:EL(@"error.operation") because:ELConnectListing];
+                }
+            }];
+        }]];
+    }
     NSString *title = reportsNewer() ? EL(@"connect.store") : EL(@"connect.nativeStore");
     [alert addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        unlink(ELConnectTrial.fileSystemRepresentation);
         BOOL pause = reportsNewer();
         if (pause) {
             NSError *error = nil;

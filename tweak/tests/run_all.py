@@ -26,6 +26,7 @@ def main():
     jobs = [('localization', ['localization.py']), ('waiting', ['waiting.py']), ('instructions', ['instructions.py']), ('metallib', ['parity_metallib.py'])]
     jobs += [('classic ' + app, ['classic_fixups.py', str(HERE.parents[1] / 'local/rewrite' / app / 'decrypted')])
              for app in ('com.airbnb.app', 'com.ubercab.UberClient', 'com.duolingo.DuolingoMobile', 'com.getdropbox.Dropbox')]
+    jobs.append(('extension stand-ins', ['extension_standins.py']))
     jobs += [('%s %s' % (name, app), [*command, app]) for app in APPS for name, command in each]
     jobs.append(('unavailable', ['unavailable.py']))
 

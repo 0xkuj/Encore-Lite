@@ -469,6 +469,7 @@ static std::vector<Change> rewriteApp(NSString *app, const RewriteSettings &sett
         if (!looksLikeMacho(path)) continue;
         bool widget = false; for (NSString *w in widgets) widget |= [rel hasPrefix:w];
         RewriteReport report; bool present = false, prepared = false; Signing signing;
+        report.collectStandIns = verbose && [rel containsString:@".appex/"];
         auto prepare = [&] {
             Bytes image = encore_present_libraries(readFile(path), exports, present);
             if (again) {                        // the rewriter knows the libraries by their usual names
@@ -487,6 +488,7 @@ static std::vector<Change> rewriteApp(NSString *app, const RewriteSettings &sett
             out = encore_rewrite_macho(std::move(out), settings, found, exports, widget, report);
             if (embedded) out = moveEmbedded(std::move(out), rel, *embedded);
             if (verbose) say(@"  %@: %d redirected, %d weak, %d stand-ins", rel, report.redirected, report.weakened, report.standIns);
+            for (const auto &name : report.standInNames) say(@"    stand-in: %s", name.c_str());
             changed(rel, std::move(out), signing);
         } catch (const std::runtime_error &e) {
             if (verbose) say(@"  %@: left as it is (%s)", rel, e.what());

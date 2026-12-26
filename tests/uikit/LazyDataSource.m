@@ -1,5 +1,5 @@
 // A layout that asks for the data source while it is being set, and an app that makes the data source the first time it is asked for
-// (shims/mobile/DataSourceInvalidation.m). The view here stands for iOS 16's, where setting the data source invalidates the layout at once.
+// (shims/mobile/DataSourceInvalidation.m). Link this file before that one: its constructor has to run first. The view here stands for iOS 16's, where setting the data source invalidates the layout at once.
 #import <UIKit/UIKit.h>
 #include <objc/message.h>
 
@@ -23,6 +23,12 @@ __attribute__((constructor(101))) static void asOnSixteen(void) {
     set = (void *)method_setImplementation(m, (IMP)setAndInvalidate);
 }
 
+// Says that it is in a window while its data source is set. A real one needs a scene, which a program on the command line has not.
+static BOOL inWindow;
+@interface Shown : UICollectionView @end
+@implementation Shown
+- (UIWindow *)window { return inWindow ? (UIWindow *)self : [super window]; }
+@end
 @interface Layout : UICollectionViewFlowLayout @property (nonatomic, copy) void (^ask)(void); @end
 @implementation Layout
 - (void)invalidateLayoutWithContext:(UICollectionViewLayoutInvalidationContext *)context { if (self.ask) self.ask(); [super invalidateLayoutWithContext:context]; }
@@ -80,5 +86,15 @@ int main(void) { @autoreleasepool {
     if (m && (!nestedReloads || reloads == prior)) return puts("lost a deferred reload"), 1;
     if (made != 3 || inner.view.dataSource != inner.lazySource || outer.view.dataSource != outer.lazySource)
         return puts("wrong nested sources"), 1;
+    // A view that is on the screen already: the layout hears of it at once, and the app keeps the data source the view has.
+    Screen *shown = [Screen new]; Layout *shownLayout = [Layout new];
+    shown.view = [[Shown alloc] initWithFrame:screen.view.frame collectionViewLayout:shownLayout];
+    __weak Screen *weakShown = shown; __block int asked = 0;
+    shownLayout.ask = ^{ asked++; (void)[weakShown source]; };
+    made = 0; inWindow = YES; Source *kept = [shown source]; inWindow = NO;
+    if (made > 2 || (m && !asked)) return printf("in a window: %d data sources, asked %d times\n", made, asked), 1;
+    if (shown.view.dataSource != kept || shown.lazySource != kept) return puts("in a window: the view has another data source than the app"), 1;
+    [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+    if ([shown.view numberOfItemsInSection:0] != 3) return puts("in a window: the items are missing"), 1;
     puts("Lazy data source passed"); return 0;
 } }

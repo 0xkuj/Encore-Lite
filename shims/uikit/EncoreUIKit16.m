@@ -5,6 +5,7 @@
 #import <mach-o/dyld.h>
 #include "Eligibility.h"
 #include "Controls.h"
+#include "../common/RequiredVersion.h"
 #ifdef ENCORE_UIKIT17
 #include "ModernControls.h"
 #endif
@@ -60,7 +61,7 @@ static void activate(void) {
         const uint32_t host = ELHostVersion();
         const char *identifier = bundle.bundleIdentifier.UTF8String;
         const char *type = stringValue(bundle.infoDictionary[@"CFBundlePackageType"]);
-        const char *minimum = stringValue(bundle.infoDictionary[@"MinimumOSVersion"]);
+        const char *minimum = stringValue(encoreRequiredVersion(bundle.infoDictionary));
 #ifdef ENCORE_UIKIT17
         if (!encore_modern_eligible((int)(host >> 16), identifier, type, minimum, stringValue(bundle.infoDictionary[@"DTSDKName"]))) return;
         install_modern_controls();

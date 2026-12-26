@@ -149,6 +149,7 @@
 "crashes.unknown" = "原因未知";
 
 "status.notPatched" = "未打补丁";
+"files" = "文件";
 "storage" = "存储空间";
 "storage.free" = "释放空间";
 "storage.hint" = "Encore Lite 会保留已打补丁 App 的 App Store 原始文件，以便撤销补丁。删除 App 时，其原始文件也会一并删除。";

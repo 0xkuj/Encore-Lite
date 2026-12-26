@@ -1022,6 +1022,7 @@ static NSString *dayOf(NSDate *date) { return [date isKindOfClass:NSDate.class] 
 @end
 
 enum { SectionSwitch, SectionDecryptDay, SectionNewer, SectionUpdates, SectionApps, SectionFiles, SectionLogs, SectionCount };
+static const NSInteger kFirstOther = kOnlyAsked ? SectionLogs : SectionFiles;       // of the second tab; those before it are on the home tab
 
 static NSString *const kClear = @"logs";    // a request without an app
 // Both tabs: the home one, and with `troubleshooting` the one with the stored files and the logs.
@@ -1151,19 +1152,18 @@ static NSString *const kClear = @"logs";    // a request without an app
     return @{@"waiting": kOnlyAsked ? EL(@"status.notPatched") : EL(@"status.waiting"), @"restored": EL(@"status.restored"), @"elsewhere": EL(@"status.elsewhere"),
              @"unsupported": [NSString stringWithFormat:EL(@"status.unsupported"), text(app[@"minimum"])]}[state] ?: EL(@"status.unreadable");
 }
-// The home tab has the sections before SectionLogs, the other one the rest.
-- (NSInteger)kind:(NSInteger)section { return _troubleshooting ? SectionLogs + section : section; }
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)table { return _troubleshooting ? SectionCount - SectionLogs : SectionLogs; }
+- (NSInteger)kind:(NSInteger)section { return _troubleshooting ? kFirstOther + section : section; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)table { return _troubleshooting ? SectionCount - kFirstOther : kFirstOther; }
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)index { const NSInteger section = [self kind:index]; return section == SectionDecryptDay ? hasDecryptDay() : section == SectionUpdates ? (kOnlyAsked ? [self updatable].count > 0 : _updates.on ? 1 : 2) : section == SectionApps ? MAX((NSInteger)_apps.count, 1) : section == SectionLogs ? 4 : section == SectionNewer ? (kOnlyAsked ? 1 + _switch.on : 0) : 1; }
 // A section without rows takes no room.
 - (CGFloat)tableView:(UITableView *)table heightForHeaderInSection:(NSInteger)index { return kOnlyAsked && ![self tableView:table numberOfRowsInSection:index] ? CGFLOAT_MIN : UITableViewAutomaticDimension; }
 - (CGFloat)tableView:(UITableView *)table heightForFooterInSection:(NSInteger)index { return kOnlyAsked && ![self tableView:table numberOfRowsInSection:index] ? CGFLOAT_MIN : UITableViewAutomaticDimension; }
-- (NSString *)tableView:(UITableView *)table titleForHeaderInSection:(NSInteger)index { const NSInteger section = [self kind:index]; return section == SectionApps ? (kOnlyAsked ? EL(@"apps17") : EL(@"apps")) : section == SectionFiles ? EL(@"storage") : section == SectionLogs ? EL(@"logs") : nil; }
+- (NSString *)tableView:(UITableView *)table titleForHeaderInSection:(NSInteger)index { const NSInteger section = [self kind:index]; return section == SectionApps ? (kOnlyAsked ? EL(@"apps17") : EL(@"apps")) : section == SectionFiles ? (kOnlyAsked ? EL(@"storage") : EL(@"files")) : section == SectionLogs ? EL(@"logs") : nil; }
 - (NSString *)tableView:(UITableView *)table titleForFooterInSection:(NSInteger)index {
     const NSInteger section = [self kind:index];
     if (section == SectionLogs) return EL(@"logs.hint");
     if (section == SectionNewer) return kOnlyAsked && _switch.on ? EL(@"newer.hint") : nil;
-    if (section == SectionFiles) return EL(@"storage.hint");
+    if (section == SectionFiles) return kOnlyAsked ? EL(@"storage.hint") : nil;
     if (section == SectionApps) return kOnlyAsked ? EL(@"apps.hint17") : _apps.count ? EL(@"apps.hint") : nil;
     if (section == SectionDecryptDay) return !hasDecryptDay() ? nil : _decryptDay.on
         ? EL(@"store.downloads.on")
@@ -1207,7 +1207,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     } else if (kind == SectionFiles) {
         unsigned long long all = 0; for (NSDictionary *app in _apps) all += [app[@"kept"] unsignedLongLongValue];
         content = [UIListContentConfiguration valueCellConfiguration];
-        content.text = EL(@"storage.free"); content.secondaryText = all ? sizeText(all) : nil;
+        content.text = kOnlyAsked ? EL(@"storage.free") : EL(@"files.stored"); content.secondaryText = all ? sizeText(all) : nil;
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     } else if (kind == SectionLogs && at.row == 0) {

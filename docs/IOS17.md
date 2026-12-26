@@ -12,7 +12,7 @@ It needs ElleKit, AppSync Unified, ldid and launchctl. SpringBoard has to be res
 | System | Device | |
 |---|---|---|
 | iOS 17.0 | iPhone 12 mini, Dopamine | ChatGPT, Claude, Gemini, Google Meet, Life Time, Muse, Perplexity and Slack open |
-| iOS 17.1.1 | iPhone 15 Pro, Dopamine | the package installs; apps are being tested |
+| iOS 17.1.1 | iPhone 15 Pro, Dopamine | the package installs and patches ChatGPT, Google Calendar and Perplexity, with no crash report since |
 | iOS 17.2 to 17.3.1 | none | the libraries are built from these systems' exports, and never ran |
 
 That an app opens does not say that all of it works. Known problems: Airalo ends itself in its payment library, ChatGPT's widget exceeds

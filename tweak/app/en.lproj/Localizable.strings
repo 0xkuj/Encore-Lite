@@ -149,6 +149,7 @@
 "crashes.unknown" = "Unknown reason";
 
 "status.notPatched" = "Not patched";
+"files" = "Files";
 "storage" = "Storage";
 "storage.free" = "Free Up Space";
 "storage.hint" = "Encore Lite keeps the original App Store files of patched apps, so that a patch can be undone. When you delete an app, its files are deleted too.";

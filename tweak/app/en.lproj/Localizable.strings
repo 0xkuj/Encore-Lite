@@ -21,7 +21,7 @@
 "updates.off" = "After an update of Encore Lite, patched apps keep their older patch until you choose Update All Patches, or tap one and choose Update Patch. Newly installed apps are still patched by themselves.";
 
 "apps" = "Apps for a newer iOS";
-"apps.hint" = "Tap an app to patch it or to put its App Store files back.";
+"apps.hint" = "Tap an app to see available actions. Apple apps use the App Store for compatible versions.";
 "apps.empty" = "No such app is installed";
 "apps.searching" = "Looking for apps…";
 "apps.version" = "Version %@, needs iOS %@\n%@";
@@ -151,3 +151,18 @@
 "crashes.gone" = "The report is gone.";
 "crashes.full" = "---- full report ----";
 "crashes.unknown" = "Unknown reason";
+
+"connect.options" = "Compatible version and web access";
+"connect.hint" = "App Store Connect 3.3.1 requires iOS 17. In the App Store, tap your profile, open Purchased and tap the cloud next to App Store Connect. Choose Download if Apple offers a compatible version. Otherwise, use the website.";
+"connect.store" = "Open App Store (use real iOS for 2 min)";
+"connect.pauseFailed" = "Could not pause the App Store version override. Turn off compatibility and try again.";
+"connect.web" = "Open App Store Connect on the Web";
+"connect.official" = "Install Apple apps from the App Store. Check Purchased for a compatible release.";
+"connect.version" = "Installed version %@ requires iOS %@. This device runs iOS %@.\n\n%@";
+"connect.compatible" = "Your device meets the system requirement for this release.";
+"connect.nativeStore" = "Open App Store";
+"apple.hint" = "Try downloading this app again from Purchased in the App Store. An older version is available only if Apple still offers it for your account.";
+"apple.open" = "Open App";
+"apple.unknown" = "Apple · Minimum iOS unknown";
+"apple.compatible" = "Apple · Meets iOS requirement";
+"apple.minimum" = "Apple · Requires iOS %@";

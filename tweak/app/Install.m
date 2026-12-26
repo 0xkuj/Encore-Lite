@@ -1,3 +1,4 @@
+#import "../AppStoreConnect.h"
 #import "../Localization.h"
 #import "Install.h"
 #include <fcntl.h>
@@ -95,6 +96,13 @@ static NSString *installedPath(NSString *identifier) {
     return nil;
 }
 
+NSDictionary *EncoreInstalledInfo(NSString *identifier) {
+    NSString *path = installedPath(identifier);
+    if (!path) return nil;
+    NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[path stringByAppendingPathComponent:@"Info.plist"]];
+    return [info[@"CFBundleIdentifier"] isEqual:identifier] ? info : nil;
+}
+
 static NSString *install(NSString *ipa, NSString *identifier, NSDictionary *metadata, void (^progress)(NSString *)) {
     id workspace = ((id (*)(id, SEL))objc_msgSend)(NSClassFromString(@"LSApplicationWorkspace"), NSSelectorFromString(@"defaultWorkspace"));
     SEL run = NSSelectorFromString(@"installApplication:withOptions:error:usingBlock:");
@@ -130,6 +138,7 @@ void EncoreInstallIPA(NSString *ipa, NSString *itemID, NSString *name, NSString 
         NSDictionary *info = infoOfIPA(ipa);
         NSString *identifier = text(info[@"CFBundleIdentifier"]), *minimum = text(info[@"MinimumOSVersion"]), *error = nil;
         if (!identifier.length || [identifier containsString:@"/"] || [identifier hasPrefix:@"."]) error = EL(@"install.invalid");
+        else if (ELAppleIdentifier(identifier) || [itemID isEqual:ELConnectItem]) error = EL(@"connect.official");
         else if (minimum.intValue >= 26) error = [NSString stringWithFormat:EL(@"install.version"), minimum];
         else {
             NSMutableDictionary *metadata = [@{@"itemId": @(itemID.longLongValue), @"softwareVersionBundleId": identifier, @"kind": @"software",

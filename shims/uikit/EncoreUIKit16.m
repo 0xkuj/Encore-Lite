@@ -57,15 +57,15 @@ static void activate(void) {
     if (_NSGetExecutablePath(path, &size) || !encore_application_path(path)) return;
     @autoreleasepool {
         NSBundle *bundle = NSBundle.mainBundle;
-        int os = (int)NSProcessInfo.processInfo.operatingSystemVersion.majorVersion;
+        const uint32_t host = ELHostVersion();
         const char *identifier = bundle.bundleIdentifier.UTF8String;
         const char *type = stringValue(bundle.infoDictionary[@"CFBundlePackageType"]);
         const char *minimum = stringValue(bundle.infoDictionary[@"MinimumOSVersion"]);
 #ifdef ENCORE_UIKIT17
-        if (!encore_modern_eligible(os, identifier, type, minimum, stringValue(bundle.infoDictionary[@"DTSDKName"]))) return;
+        if (!encore_modern_eligible((int)(host >> 16), identifier, type, minimum, stringValue(bundle.infoDictionary[@"DTSDKName"]))) return;
         install_modern_controls();
 #else
-        if (!encore_eligible(os, identifier, type, minimum)) return;
+        if (!encore_eligible(host, identifier, type, minimum)) return;
 #endif
         install_ui_traits();
         install_controls();

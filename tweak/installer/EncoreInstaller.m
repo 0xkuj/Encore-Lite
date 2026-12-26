@@ -4,6 +4,7 @@
 // into appstored, where the App Store tells Apple which version to send. Apps from Apple are left alone. Also loaded into
 // the App Store and TestFlight for their local compatibility checks.
 // Create /private/var/tmp/encore-installer.off to get the system's own behaviour back.
+#import "../AppStoreConnect.h"
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
 #include <objc/message.h>
@@ -29,7 +30,7 @@ static IMP hook(Class cls, const char *name, id block) {
 static BOOL thirdParty(id bundle) {
     SEL s = @selector(identifier);
     NSString *identifier = [bundle respondsToSelector:s] ? ((id (*)(id, SEL))objc_msgSend)(bundle, s) : nil;
-    return [identifier isKindOfClass:NSString.class] && identifier.length && ![identifier hasPrefix:@"com.apple."];
+    return [identifier isKindOfClass:NSString.class] && identifier.length && !ELAppleIdentifier(identifier);
 }
 
 // The installer also compares with 2.9.9 to recognize old Apple Watch layouts. That answer has to stay as it is.
@@ -106,15 +107,34 @@ static void hookInstaller(void) {
 // ----------------------------------------------------------------------------------------------- downloading
 
 // The request that asks for an app names the system version in its body.
-static NSURLRequest *withNewerVersion(NSURLRequest *request) {
-    NSString *url = request.URL.absoluteString;
-    if (!enabled() || ![url containsString:@"buyProduct"] || ![url containsString:@"buy.itunes.apple.com"] || !request.HTTPBody) return request;
+static NSURLRequest *storeVersionRequest(NSURLRequest *request, NSDictionary *system, BOOL paused) {
     NSPropertyListFormat format = NSPropertyListXMLFormat_v1_0;
     NSMutableDictionary *body = [NSPropertyListSerialization propertyListWithData:request.HTTPBody options:NSPropertyListMutableContainers format:&format error:nil];
     if (![body isKindOfClass:NSDictionary.class]) return request;
+    NSString *version = kVersion, *build = kBuild;
+    BOOL apple = ELApplePurchase(body);
+    if (paused && !apple) return request;
+    if (apple) {
+        // A cloud redownload may reuse metadata prepared before the pause.
+        // AMSDevice can now report the real OS while the request still
+        // contains Encore's previous version or build.
+        if (!system) system = [NSDictionary dictionaryWithContentsOfFile:@"/System/Library/CoreServices/SystemVersion.plist"];
+        version = system[@"ProductVersion"];
+        build = system[@"ProductBuildVersion"];
+        if (![version isKindOfClass:NSString.class] || ![build isKindOfClass:NSString.class] ||
+            !version.length || !build.length) return request;
+    }
     BOOL changed = NO;
-    for (NSString *key in @[@"osVersion", @"mtOsVersion"]) if (body[key]) { body[key] = kVersion; changed = YES; }
-    for (NSString *key in @[@"osBuildNumber", @"mtOsBuildNumber"]) if (body[key]) { body[key] = kBuild; changed = YES; }
+    for (NSString *key in @[@"osVersion", @"mtOsVersion"]) {
+        if (!body[key] || [body[key] isEqual:version] || (apple && ![body[key] isEqual:kVersion])) continue;
+        body[key] = version;
+        changed = YES;
+    }
+    for (NSString *key in @[@"osBuildNumber", @"mtOsBuildNumber"]) {
+        if (!body[key] || [body[key] isEqual:build] || (apple && ![body[key] isEqual:kBuild])) continue;
+        body[key] = build;
+        changed = YES;
+    }
     NSData *data = changed ? [NSPropertyListSerialization dataWithPropertyList:body format:format options:0 error:nil] : nil;
     if (!data) return request;
     NSMutableURLRequest *copy = [request mutableCopy];
@@ -123,26 +143,36 @@ static NSURLRequest *withNewerVersion(NSURLRequest *request) {
     return copy;
 }
 
+static BOOL overrideStoreVersion(void) { return enabled() && !ELConnectActive(); }
+
+static NSURLRequest *withStoreVersion(NSURLRequest *request) {
+    NSURL *url = request.URL;
+    NSString *host = url.host.lowercaseString;
+    if (!enabled() || ![url.scheme.lowercaseString isEqual:@"https"] || ![url.lastPathComponent isEqual:@"buyProduct"] ||
+        !([host isEqual:@"buy.itunes.apple.com"] || [host hasSuffix:@".buy.itunes.apple.com"]) || !request.HTTPBody.length) return request;
+    return storeVersionRequest(request, nil, ELConnectActive());
+}
+
 static void hookStore(void) {
     dlopen("/System/Library/PrivateFrameworks/AppleMediaServices.framework/AppleMediaServices", RTLD_LAZY);
     Class device = object_getClass(objc_getClass("AMSDevice")), session = objc_getClass("AMSURLSession");
     for (NSArray *pair in @[@[@"productVersion", kVersion], @[@"buildVersion", kBuild]]) {
         SEL s = NSSelectorFromString(pair[0]); NSString *newer = pair[1];
         __block IMP old = NULL;
-        old = hook(device, sel_getName(s), ^id(id self) { return enabled() ? newer : ((id (*)(id, SEL))old)(self, s); });
+        old = hook(device, sel_getName(s), ^id(id self) { return overrideStoreVersion() ? newer : ((id (*)(id, SEL))old)(self, s); });
     }
     {
         SEL s = sel_registerName("dataTaskWithRequest:completionHandler:");
         __block IMP old = NULL;
         old = hook(session, sel_getName(s), ^id(id self, NSURLRequest *request, id handler) {
-            return ((id (*)(id, SEL, id, id))old)(self, s, withNewerVersion(request), handler);
+            return ((id (*)(id, SEL, id, id))old)(self, s, withStoreVersion(request), handler);
         });
     }
     {
         SEL s = sel_registerName("dataTaskWithRequest:");
         __block IMP old = NULL;
         old = hook(session, sel_getName(s), ^id(id self, NSURLRequest *request) {
-            return ((id (*)(id, SEL, id))old)(self, s, withNewerVersion(request));
+            return ((id (*)(id, SEL, id))old)(self, s, withStoreVersion(request));
         });
     }
 }
@@ -166,7 +196,7 @@ static void hookPages(void) {
     old = hook(objc_getClass("JetEngine.JSHostObject"), sel_getName(s), ^BOOL(id self, id major, id minor, id patch) {
         if (((BOOL (*)(id, SEL, id, id, id))old)(self, s, major, minor, patch)) return YES;
         const NSInteger wanted = number(major);
-        return enabled() && (wanted < newestMajor || (wanted == newestMajor && number(minor) <= newestMinor));
+        return overrideStoreVersion() && (wanted < newestMajor || (wanted == newestMajor && number(minor) <= newestMinor));
     });
 }
 

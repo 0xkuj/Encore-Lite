@@ -1,7 +1,7 @@
 // Encore Lite: the app that controls Encore Lite on the phone.
 //
 //   App Store compatibility   the switch EncoreInstaller asks: while the file kOffFile exists the phone reports its real iOS
-//   decrypt.day downloads     while on, the App Store's downloads come from decrypt.day, also of apps for iOS 26 and 27 (DecryptDay.m, Install.m)
+//   decrypt.day downloads     off, only for apps for iOS 26 and 27, or for all that need a newer iOS (DecryptDay.m, Install.m)
 //   Update patches automatically   while off, patched apps wait for the user after an update of Encore Lite
 //   Apps                      those that need a newer iOS and what became of them, with Patch and Restore for each
 //   Live Log                  what encore-patch and its decryption helper write, as they write it
@@ -11,7 +11,7 @@
 //   Export Logs               one zip of Encore's logs and the crash reports that concern it
 //
 // It runs as mobile and changes no app itself. encore-patch says what there is in files (report in patcher/main.mm) and does what this
-#import "../DecryptDaySwitch.h"
+#import "../DecryptDayMode.h"
 #import <UIKit/UIKit.h>
 #import <UserNotifications/UserNotifications.h>
 #include <errno.h>
@@ -110,7 +110,19 @@ static NSString *settle(NSMutableDictionary<NSString *, NSDate *> *asked) {
 static BOOL reportsNewer(void) { return access(kOffFile.fileSystemRepresentation, F_OK) != 0; }
 // EncoreStore, which shows GET*, works on iOS 16 only.
 static BOOL hasDecryptDay(void) { return NSProcessInfo.processInfo.operatingSystemVersion.majorVersion == 16; }
-// The other switches are on without their file; decrypt.day is on with it.
+static NSString *decryptDayName(void) { return @[@"off", @"iOS 26 and 27", @"all"][ELDecryptDay()]; }       // for the logs
+static NSString *setDecryptDay(ELDecryptDayMode mode) {
+    if (mode == ELDecryptDayOff) return unlink(EL_DECRYPT_DAY_FILE) && errno != ENOENT ? @(strerror(errno)) : nil;
+    // Written beside it first: the App Store may look at any time.
+    const char *next = EL_DECRYPT_DAY_FILE ".new", *text = mode == ELDecryptDayNewest ? "newest" : "all";
+    unlink(next);
+    int fd = open(next, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0644);
+    if (fd < 0) return @(strerror(errno));
+    const BOOL whole = write(fd, text, strlen(text)) == (ssize_t)strlen(text);
+    if (close(fd) || !whole || rename(next, EL_DECRYPT_DAY_FILE)) { NSString *why = @(strerror(errno)); unlink(next); return why; }
+    return nil;
+}
+// The switches are on without their file.
 static NSString *setSwitch(NSString *file, BOOL on) {
     if (on) return unlink(file.fileSystemRepresentation) && errno != ENOENT ? @(strerror(errno)) : nil;
     int fd = open(file.fileSystemRepresentation, O_CREAT | O_WRONLY | O_CLOEXEC, 0644);
@@ -282,7 +294,7 @@ static void removeZips(void) {
 static NSURL *exportLogs(void) {
     Zip *zip = [Zip new]; NSArray *apps = appList(); struct utsname machine; uname(&machine);
     NSMutableString *summary = [NSMutableString stringWithFormat:@"Encore Lite %@\nDate: %@\nModel: %s\niOS: %@\nApp Store compatibility: %@\ndecrypt.day downloads: %@\nAutomatic updates: %@\nJailbreak: %@\n",
-        packageVersion(), NSDate.date, machine.machine, UIDevice.currentDevice.systemVersion, reportsNewer() ? @"on" : @"off", ELDecryptDayOn() ? @"on" : @"off", updatesByItself() ? @"on" : @"off", jailbreakName()];
+        packageVersion(), NSDate.date, machine.machine, UIDevice.currentDevice.systemVersion, reportsNewer() ? @"on" : @"off", decryptDayName(), updatesByItself() ? @"on" : @"off", jailbreakName()];
     NSDictionary *active = workingNow();
     NSDate *started = active[@"stepStarted"];
     if (active && [started isKindOfClass:NSDate.class])
@@ -812,7 +824,8 @@ static NSString *const kClear = @"logs";    // a request without an app
     NSDictionary *_working;
     NSMutableDictionary<NSString *, NSDate *> *_asked;      // and when
     NSCache<NSString *, UIImage *> *_icons;
-    UISwitch *_switch, *_decryptDay, *_updates;
+    UISwitch *_switch, *_updates;
+    UIButton *_decryptDay;                      // a menu with the three choices
     NSMutableSet<NSString *> *_offered;         // exported files the share sheet was opened for
     DownloadVC *_download;
     NSTimer *_timer;
@@ -828,8 +841,9 @@ static NSString *const kClear = @"logs";    // a request without an app
     self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
     _switch = [UISwitch new];
     [_switch addTarget:self action:@selector(switched) forControlEvents:UIControlEventValueChanged];
-    _decryptDay = [UISwitch new];
-    [_decryptDay addTarget:self action:@selector(switchedDecryptDay) forControlEvents:UIControlEventValueChanged];
+    _decryptDay = [UIButton buttonWithType:UIButtonTypeSystem];
+    _decryptDay.showsMenuAsPrimaryAction = YES;
+    _decryptDay.titleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
     _updates = [UISwitch new];
     [_updates addTarget:self action:@selector(switchedUpdates) forControlEvents:UIControlEventValueChanged];
 
@@ -853,7 +867,7 @@ static NSString *const kClear = @"logs";    // a request without an app
 - (void)resume {
     [self pause];
     _timer = [NSTimer scheduledTimerWithTimeInterval:1 target:self selector:@selector(refresh) userInfo:nil repeats:YES];
-    _switch.on = reportsNewer(); _decryptDay.on = ELDecryptDayOn(); _updates.on = updatesByItself();
+    _switch.on = reportsNewer(); [self showDecryptDay]; _updates.on = updatesByItself();
     [self refresh];
 }
 - (void)pause { [_timer invalidate]; _timer = nil; }
@@ -879,10 +893,26 @@ static NSString *const kClear = @"logs";    // a request without an app
     if (error) { [_switch setOn:reportsNewer() animated:YES]; [self tell:EL(@"error.setting") because:error]; }
     [self.tableView reloadData];
 }
-- (void)switchedDecryptDay {
-    NSString *error = setSwitch(@EL_DECRYPT_DAY_FILE, !_decryptDay.on);
-    if (error) { [_decryptDay setOn:ELDecryptDayOn() animated:YES]; [self tell:EL(@"error.setting") because:error]; }
-    [self.tableView reloadData];
+- (void)showDecryptDay {
+    const ELDecryptDayMode now = ELDecryptDay();
+    NSArray *names = @[EL(@"store.downloads.none"), EL(@"store.downloads.newest"), EL(@"store.downloads.all")];
+    NSMutableArray *choices = [NSMutableArray array];
+    for (NSUInteger mode = 0; mode < names.count; mode++) {
+        UIAction *choice = [UIAction actionWithTitle:names[mode] image:nil identifier:nil handler:^(UIAction *action) {
+            NSString *error = setDecryptDay((ELDecryptDayMode)mode);
+            if (error) [self tell:EL(@"error.setting") because:error];
+            [self showDecryptDay];
+            [self.tableView reloadData];
+        }];
+        choice.state = mode == now ? UIMenuElementStateOn : UIMenuElementStateOff;
+        [choices addObject:choice];
+    }
+    _decryptDay.menu = [UIMenu menuWithTitle:@"" children:choices];
+    NSMutableAttributedString *title = [[NSMutableAttributedString alloc] initWithString:[names[now] stringByAppendingString:@" "] attributes:@{NSFontAttributeName: _decryptDay.titleLabel.font}];
+    UIImage *arrows = [UIImage systemImageNamed:@"chevron.up.chevron.down" withConfiguration:[UIImageSymbolConfiguration configurationWithTextStyle:UIFontTextStyleFootnote]];
+    [title appendAttributedString:[NSAttributedString attributedStringWithAttachment:[NSTextAttachment textAttachmentWithImage:[arrows imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]]]];
+    [_decryptDay setAttributedTitle:title forState:UIControlStateNormal];
+    [_decryptDay sizeToFit];
 }
 // From the App Store's GET* button (openURL below).
 - (void)startDecryptDownload:(NSString *)input name:(NSString *)name {
@@ -944,7 +974,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     if (section == SectionLogs) return EL(@"logs.hint");
     if (section == SectionFiles) return nil;
     if (section == SectionApps) return _apps.count ? EL(@"apps.hint") : nil;
-    if (section == SectionDecryptDay) return !hasDecryptDay() ? nil : _decryptDay.on ? EL(@"store.downloads.on") : EL(@"store.downloads.off");
+    if (section == SectionDecryptDay) return !hasDecryptDay() ? nil : @[EL(@"store.downloads.off"), EL(@"store.downloads.newest.hint"), EL(@"store.downloads.on")][ELDecryptDay()];
     if (section == SectionUpdates) return _updates.on ? EL(@"updates.on")
         : EL(@"updates.off");
     return _switch.on ? EL(@"store.enabled")

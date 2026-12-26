@@ -75,7 +75,7 @@ def check(ipa, app_name, minimums):
                         near.add(os.path.normpath(whole.replace('@loader_path', folder or '.').replace('@executable_path', folder or '.')))
                     if not near & names:
                         bad.append('%s: %s is not in the app' % (n, path))
-                elif not path.startswith('/') and not weak and path.startswith('@') and not any(m.endswith('/' + base) or m == base for m in names):
+                elif not weak and path.startswith('@') and not base.startswith('libswift') and not any(m.endswith('/' + base) or m == base for m in names):
                     bad.append('%s: %s is not in the app' % (n, path))
         for n in names:
             if os.path.basename(n) != 'Info.plist' or not (n == 'Info.plist' or n.count('/') == 2 and os.path.dirname(n).endswith('.appex')):

@@ -1,6 +1,6 @@
 #!/var/jb/bin/sh
 PATH="/var/jb/usr/bin:/var/jb/bin:/var/jb/usr/sbin:/var/jb/sbin:$PATH"
-launchctl unload /var/jb/Library/LaunchDaemons/dev.encore17.requests.plist 2>/dev/null
+launchctl unload /var/jb/Library/LaunchDaemons/dev.px86.encore-lite17.requests.plist 2>/dev/null
 # Without the package nothing could put the App Store files back later.
 if [ "$1" = remove ] || [ "$1" = deconfigure ]; then
     /var/jb/usr/bin/encore-patch restore-all

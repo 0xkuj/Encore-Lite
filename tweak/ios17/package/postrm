@@ -2,6 +2,6 @@
 # Without the hook again; launchd starts these again when they are needed.
 PATH="/var/jb/usr/bin:/var/jb/bin:$PATH"
 [ "$1" = remove ] || exit 0
-rm -f /private/var/tmp/encore-installer.off /private/var/tmp/encore-installer.on /private/var/tmp/encore-updates.on /private/var/tmp/encore-update.*
+rm -f /private/var/tmp/encore-installer.off /private/var/tmp/encore-update.*
 for name in installd appstored installcoordinationd com.apple.MobileInstallationHelperService; do killall -9 "$name" 2>/dev/null; done
 exit 0

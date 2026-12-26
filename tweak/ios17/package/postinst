@@ -4,9 +4,8 @@
 PATH="/var/jb/usr/bin:/var/jb/bin:/var/jb/usr/sbin:/var/jb/sbin:$PATH"
 [ "$1" = configure ] || exit 0
 mkdir -p /var/jb/var/log
-rm -f /private/var/tmp/encore-installer.on /private/var/tmp/encore-updates.on       # of 0.3.1 and before, where the hook was off without it
 for name in installd appstored installcoordinationd com.apple.MobileInstallationHelperService; do killall -9 "$name" 2>/dev/null; done
-job=/var/jb/Library/LaunchDaemons/dev.encore17.requests.plist
+job=/var/jb/Library/LaunchDaemons/dev.px86.encore-lite17.requests.plist
 launchctl unload "$job" 2>/dev/null
 launchctl load "$job"
 uicache -p /var/jb/Applications/EncoreLite.app 2>/dev/null

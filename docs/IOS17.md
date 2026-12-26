@@ -1,6 +1,6 @@
 # iOS 17
 
-`dev.encore17.installer` runs App Store apps that require up to iOS 18 on iOS 17.0 to 17.3.1, on rootless jailbreaks (`iphoneos-arm64`).
+`dev.px86.encore-lite17` runs App Store apps that require up to iOS 18 on iOS 17.0 to 17.3.1, on rootless jailbreaks (`iphoneos-arm64`).
 It shares the installer hook, the patcher and the control app with the package for iOS 16 ([TWEAK.md](TWEAK.md)); what differs is built
 with `ENCORE_SYSTEM=17` or is in [tweak/ios17](../tweak/ios17). Without that definition the iOS 16 package keeps its behaviour, except that
 the control app's menu for a patched app also offers to open it.
@@ -45,7 +45,7 @@ scripts/modern/swiftrt/fetch_sources.sh                          Swift's sources
 ipsw extract --dyld --dyld-arch arm64e --remote <url of .ipsw>   the shared cache of iOS 17.0, 17.1, 17.2, 17.3 and 18.6
 python3 tweak/ios17/reference.py 17.0 <folder of the cache>      once for each of them: what that system exports
 python3 tweak/ios17/build_compat.py 17.0                         once for each of 17.0 to 17.3: its library
-python3 tweak/ios17/package.py                                   build/ios17/dev.encore17.installer_<version>_iphoneos-arm64.deb
+python3 tweak/ios17/package.py                                   build/ios17/dev.px86.encore-lite17_<version>_iphoneos-arm64.deb
 ```
 
 `package.py 17.0` makes a test package for one system only. The version is in `tweak/ios17/package/control`.

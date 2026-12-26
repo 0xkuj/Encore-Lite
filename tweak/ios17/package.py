@@ -1,4 +1,4 @@
-"""The package for rootless iOS 17.0 to 17.3.1: build/ios17/dev.encore17.installer_<version>_iphoneos-arm64.deb
+"""The package for rootless iOS 17.0 to 17.3.1: build/ios17/dev.px86.encore-lite17_<version>_iphoneos-arm64.deb
 
   package.py [17.0 ...]   (only some systems: a package to test, with a version below the real one) after build_compat.py for each of SYSTEMS, which makes the libraries that go into the apps (needs numpy, for ../build.py)
 
@@ -130,8 +130,8 @@ def main():
     }
     data = {JB + name: (path.read_bytes(), mode) for name, (path, mode) in files.items()}
     log = '/var/jb/var/log/encore-patch.log'
-    data[JB + 'Library/LaunchDaemons/dev.encore17.requests.plist'] = (plistlib.dumps(dict(
-        Label='dev.encore17.requests', ProgramArguments=['/var/jb/usr/bin/encore-patch', 'requests'], RunAtLoad=True, UserName='root',
+    data[JB + 'Library/LaunchDaemons/dev.px86.encore-lite17.requests.plist'] = (plistlib.dumps(dict(
+        Label='dev.px86.encore-lite17.requests', ProgramArguments=['/var/jb/usr/bin/encore-patch', 'requests'], RunAtLoad=True, UserName='root',
         WatchPaths=['/var/containers/Bundle/Application', '/private/var/tmp/encore-choices'], ProcessType='Interactive', EnablePressuredExit=False,
         StandardOutPath=log, StandardErrorPath=log, EnvironmentVariables={'PATH': '/usr/bin:/bin:/usr/sbin:/sbin'})), 0o644)
     for name, (content, _mode) in data.items(): assert b'/Users/' not in content, 'a path of this computer in ' + name
@@ -145,7 +145,7 @@ def main():
     deb = b'!<arch>\n'
     for name, content in (('debian-binary', b'2.0\n'), ('control.tar.xz', archive(meta)), ('data.tar.xz', archive(data))):
         deb += ('%-16s%-12d%-6d%-6d%-8s%-10d`\n' % (name, TIME, 0, 0, '100644', len(content))).encode() + content + b'\n' * (len(content) % 2)
-    out = OUT / ('dev.encore17.installer_%s_iphoneos-arm64.deb' % version)
+    out = OUT / ('dev.px86.encore-lite17_%s_iphoneos-arm64.deb' % version)
     out.write_bytes(deb)
     print('%s: %d files, %.1f MB' % (out, len(data), len(deb) / 1e6))
 

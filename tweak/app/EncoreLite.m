@@ -72,7 +72,7 @@ static NSString *packageVersion(void) {
         NSString *status = [NSString stringWithContentsOfFile:jailbreakPath(@"/var/lib/dpkg/status") encoding:NSUTF8StringEncoding error:nil];
         for (NSString *package in [status componentsSeparatedByString:@"\n\n"]) {
             NSArray *lines = [package componentsSeparatedByString:@"\n"];
-            if (![lines containsObject:kOnlyAsked ? @"Package: dev.encore17.installer" : @"Package: dev.px86.encore-lite"]) continue;
+            if (![lines containsObject:kOnlyAsked ? @"Package: dev.px86.encore-lite17" : @"Package: dev.px86.encore-lite"]) continue;
             for (NSString *line in lines) if ([line hasPrefix:@"Version: "]) version = [line substringFromIndex:9];
         }
         version = version ?: NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"];

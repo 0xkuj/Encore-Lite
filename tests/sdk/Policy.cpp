@@ -23,6 +23,11 @@ int main() {
     assert(!eligible(nullptr, MAIN, 18u << 16));
     const char* swift = "/usr/lib/swift/libswiftCore.dylib";
     const char* intents = "/System/Library/Frameworks/AppIntents.framework/AppIntents";
+    const char* cloud = "/System/Library/Frameworks/CloudKit.framework/CloudKit";
+    const char* configuration = "_$s8CloudKit12CKSyncEngineC13ConfigurationVMa";
+    assert(supports(cloud, configuration));
+    assert(!strcmp(sourceFor(cloud, configuration), sharedPath));
+    assert(!supports(intents, configuration));
     assert(supports(swift, "_$ss20__StaticArrayStorageCN"));
     assert(supports(intents, "_$s10AppIntents18LiveActivityIntentMp"));
     assert(!supports(intents, "_$ss20__StaticArrayStorageCN"));

@@ -52,6 +52,9 @@ devices, other versions of iOS 16 and RootHide are new and have not been tried y
 <li>Sileo also installs ElleKit, which it needs.</li>
 <li>After installing it, get apps from the App Store as usual. Each one is adapted on the phone, which takes about a minute.</li>
 <li>Not every app works.</li></ul>
+<h2>iOS 17 and later</h2>
+<p>Encore Lite UIKit (iOS 17+) is a separate experimental package for installed apps that already launch.
+It adds missing UIKit methods. The App Store integration and binary adaptation require iOS 16.</p>
 <h2>ElleKit</h2>
 <p>By Évelyne Bélanger, under the BSD 3-Clause license. This is the official release, unmodified:
 <a href="%s">project</a>, <a href="source/ellekit-LICENSE.txt">license</a>.</p></html>

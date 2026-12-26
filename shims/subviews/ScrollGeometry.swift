@@ -9,7 +9,9 @@ public struct ScrollGeometry: Equatable, CustomDebugStringConvertible {
     private var insets: EdgeInsets
     public var containerSize: CGSize
     public var contentInsets: EdgeInsets {
+        #if !ENCORE_VIEWS17
         @_silgen_name("$s7SwiftUI14ScrollGeometryV13contentInsetsAA04EdgeF0Vvg")
+        #endif
         get { insets }
         set { insets = newValue }
     }
@@ -33,10 +35,21 @@ public struct ScrollGeometry: Equatable, CustomDebugStringConvertible {
 }
 
 @frozen public enum ScrollPhase: Equatable, CustomDebugStringConvertible {
-    public var debugDescription: String { "ScrollPhase.\(self)" }
+    public var debugDescription: String {
+        switch self {
+        case .idle: return "ScrollPhase.idle"
+        case .tracking: return "ScrollPhase.tracking"
+        case .interacting: return "ScrollPhase.interacting"
+        case .decelerating: return "ScrollPhase.decelerating"
+        case .animating: return "ScrollPhase.animating"
+        }
+    }
     case idle, tracking, interacting, decelerating, animating
     public var isScrolling: Bool {
-        @_silgen_name("$s7SwiftUI11ScrollPhaseO11isScrollingSbvg") get { self != .idle }
+        #if !ENCORE_VIEWS17
+        @_silgen_name("$s7SwiftUI11ScrollPhaseO11isScrollingSbvg")
+        #endif
+        get { self != .idle }
     }
     public static func ==(lhs: Self, rhs: Self) -> Bool {
         switch (lhs, rhs) {
@@ -262,4 +275,29 @@ struct GeometryProbe<Value: Equatable>: UIViewRepresentable {
     if scroll.isDecelerating { return .decelerating }
     if let layer = scroll.layer.presentation(), layer.bounds.origin != scroll.bounds.origin { return .animating }
     return .idle
+}
+
+extension View {
+    #if !ENCORE_VIEWS17
+    @_silgen_name("$s7SwiftUI4ViewPAAE22onScrollGeometryChange3for2of6actionQrqd__m_qd__AA0eF0Vcyqd___qd__tctSQRd__lF")
+    #endif
+    public func encoreScrollGeometry<Value: Equatable>(for type: Value.Type,
+            of transform: @escaping (ScrollGeometry) -> Value, action: @escaping (Value, Value) -> Void) -> some View {
+        background(GeometryProbe(transform: { transform(ScrollGeometry($0)) },
+                                 action: { old, new, _ in action(old, new) }, deliverInitial: true).allowsHitTesting(false))
+    }
+    #if !ENCORE_VIEWS17
+    @_silgen_name("$s7SwiftUI4ViewPAAE19onScrollPhaseChangeyQryAA0eF0O_AFtcF")
+    #endif
+    public func encoreScrollPhase(_ action: @escaping (ScrollPhase, ScrollPhase) -> Void) -> some View {
+        background(GeometryProbe(transform: phase, action: { old, new, _ in action(old, new) }).allowsHitTesting(false))
+    }
+    #if !ENCORE_VIEWS17
+    @_silgen_name("$s7SwiftUI4ViewPAAE19onScrollPhaseChangeyQryAA0eF0O_AfA0efG7ContextVtcF")
+    #endif
+    public func encoreScrollContext(_ action: @escaping (ScrollPhase, ScrollPhase, ScrollPhaseChangeContext) -> Void) -> some View {
+        background(GeometryProbe(transform: phase, action: { old, new, scroll in
+            action(old, new, ScrollPhaseChangeContext(geometry: ScrollGeometry(scroll)))
+        }).allowsHitTesting(false))
+    }
 }

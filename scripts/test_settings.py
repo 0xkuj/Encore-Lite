@@ -14,6 +14,8 @@ def main():
         def check(name, version, *sources):
             binary = Path(tmp) / name
             flags = [] if name == 'NativeSections' else ['-D', 'ENCORE_MOBILE']
+            if name == 'EncoreViews17':
+                flags += ['-D', 'ENCORE_VIEWS17']
             subprocess.run(['xcrun', 'swiftc', '-parse-as-library',
                             '-target', f'arm64-apple-macosx{version}.0', '-module-name', name,
                             *flags, *sources, '-o', binary], check=True)
@@ -22,6 +24,7 @@ def main():
         check('NativeSections', 15, SECTIONS)
         check('EncoreViews', 13, VIEWS / 'SubviewCollections.swift', VIEWS / 'Section.swift',
               VIEWS / 'Sections.swift', SECTIONS)
+        check('EncoreViews17', 14, VIEWS / 'SubviewCollections.swift', VIEWS / 'Sections.swift', SECTIONS)
         check('SettingsObservation', 13, *sorted((ROOT / 'shims/observation').glob('*.swift')),
               ROOT / 'tests/observation/SettingsRefresh.swift')
 

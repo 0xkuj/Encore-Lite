@@ -85,7 +85,9 @@ public struct GroupElementsOfContent<Base: View, Result: View>: View {
 }
 
 extension Group {
+    #if !ENCORE_VIEWS17
     @_silgen_name("$s7SwiftUI5GroupV8subviews9transformACyAA0C17ElementsOfContentVyqd__qd_0_GGqd___qd_0_AA18SubviewsCollectionVctcAHRszAA4ViewRd__AaLRd_0_r0_lufC")
+    #endif
     public init<Base: View, Result: View>(
         encoreSubviews base: Base, transform: @escaping (SubviewsCollection) -> Result
     ) where Content == GroupElementsOfContent<Base, Result> {

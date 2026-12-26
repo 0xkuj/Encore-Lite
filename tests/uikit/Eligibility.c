@@ -52,5 +52,16 @@ int main(void) {
     assert(!encore_eligible(16, "org..example", "APPL", "18"));
     assert(!encore_eligible(16, "org.example/", "APPL", "18"));
     assert(!encore_eligible(16, "org.example.", "APPL", "18"));
+    assert(encore_modern_eligible(17, "org.example.demo", "APPL", "18.2", NULL));
+    assert(encore_modern_eligible(17, "org.example.demo", "APPL", "16.0", "iphoneos18.0"));
+    assert(encore_modern_eligible(18, "org.example.demo", "APPL", "17", "iphoneos26.2"));
+    assert(encore_modern_eligible(26, "org.example.demo", "APPL", "26.0", "iphoneos27.1"));
+    assert(!encore_modern_eligible(16, "org.example.demo", "APPL", "18", "iphoneos18.0"));
+    assert(!encore_modern_eligible(17, "org.example.demo", "APPL", "17.0", "iphoneos17.5"));
+    assert(!encore_modern_eligible(18, "org.example.demo", "APPL", "18.0", "iphonesimulator26.0"));
+    assert(!encore_modern_eligible(18, "org.example.demo", "APPL", "17", "iphoneos26beta"));
+    assert(!encore_modern_eligible(17, "org.example.demo", "APPL", NULL, "iphoneos18.0"));
+    assert(!encore_modern_eligible(17, "com.apple.springboard", "APPL", "18", "iphoneos18.0"));
+    assert(!encore_modern_eligible(17, "org.example.demo", "XPC!", "18", "iphoneos18.0"));
     puts("Eligibility tests passed");
 }

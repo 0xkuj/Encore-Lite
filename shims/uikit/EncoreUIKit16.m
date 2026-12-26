@@ -5,6 +5,9 @@
 #import <mach-o/dyld.h>
 #include "Eligibility.h"
 #include "Controls.h"
+#ifdef ENCORE_UIKIT17
+#include "ModernControls.h"
+#endif
 
 _Bool encore_scroll_animating(id object, SEL selector) {
     UIScrollView *view = object;
@@ -54,10 +57,16 @@ static void activate(void) {
     if (_NSGetExecutablePath(path, &size) || !encore_application_path(path)) return;
     @autoreleasepool {
         NSBundle *bundle = NSBundle.mainBundle;
-        if (!encore_eligible((int)NSProcessInfo.processInfo.operatingSystemVersion.majorVersion,
-                             bundle.bundleIdentifier.UTF8String,
-                             stringValue(bundle.infoDictionary[@"CFBundlePackageType"]),
-                             stringValue(bundle.infoDictionary[@"MinimumOSVersion"]))) return;
+        int os = (int)NSProcessInfo.processInfo.operatingSystemVersion.majorVersion;
+        const char *identifier = bundle.bundleIdentifier.UTF8String;
+        const char *type = stringValue(bundle.infoDictionary[@"CFBundlePackageType"]);
+        const char *minimum = stringValue(bundle.infoDictionary[@"MinimumOSVersion"]);
+#ifdef ENCORE_UIKIT17
+        if (!encore_modern_eligible(os, identifier, type, minimum, stringValue(bundle.infoDictionary[@"DTSDKName"]))) return;
+        install_modern_controls();
+#else
+        if (!encore_eligible(os, identifier, type, minimum)) return;
+#endif
         install_ui_traits();
         install_controls();
         add_missing(objc_getMetaClass("UIView"),

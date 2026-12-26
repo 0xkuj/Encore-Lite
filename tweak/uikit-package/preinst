@@ -1,0 +1,10 @@
+#!@ROOT@/bin/sh
+PATH="@ROOT@/usr/bin:@ROOT@/bin:@ROOT@/usr/sbin:@ROOT@/sbin:$PATH"
+release=$(uname -r) || release=
+major=${release%%.*}
+case "$release" in
+    .*|*.|*..*|*[!0-9.]*) ;;
+    *.*) if [ "$major" -ge 23 ]; then exit 0; fi ;;
+esac
+echo "Encore Lite UIKit needs iOS 17 or later (Darwin 23 or later)." >&2
+exit 1

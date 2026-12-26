@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Build the iOS 16 Synchronization library and independent iOS 18 clients."""
+"""Build the iOS 16 or 17 Synchronization library and independent iOS 18 clients."""
+import argparse
 from hashlib import sha256
 from pathlib import Path
 import shutil
@@ -46,11 +47,12 @@ def validate(path, expected):
             print(f'{group} exports verified: {len(required)} of {len(required)}')
 
 
-def build(work):
+def build(work, *, ios17=False):
     sdk = read('xcrun', '--show-sdk-path')
     swift = ['swiftc', '-sdk', sdk, '-target-cpu', 'apple-a9', '-no-stdlib-rpath']
     compile_flags = ['-O', '-whole-module-optimization', '-parse-as-library', '-emit-object']
-    lib_flags = [*swift, '-target', 'arm64-apple-ios16.0-macabi', '-module-name', 'Synchronization']
+    target = 'arm64-apple-ios17.0-macabi' if ios17 else 'arm64-apple-ios16.0-macabi'
+    lib_flags = [*swift, '-target', target, '-module-name', 'Synchronization']
     test_flags = [*swift, '-target', 'arm64-apple-ios18.0-macabi']
     lib = work / NAME
     run(*lib_flags, *compile_flags, '-enable-library-evolution', '-enable-experimental-feature',
@@ -79,6 +81,11 @@ def build(work):
 
 
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--ios17', action='store_true', help='Build separately for iOS 17')
+    args = parser.parse_args()
+    if args.ios17:
+        OUTPUT = ROOT / 'build/synchronization17'
     OUTPUT.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(dir=OUTPUT) as folder:
-        build(Path(folder))
+        build(Path(folder), ios17=args.ios17)

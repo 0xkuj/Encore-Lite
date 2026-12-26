@@ -3,6 +3,8 @@
 
   build.py [--host]      --host: only the Mac build of encore-patch, for tweak/tests
 
+  build.py --uikit      only the standalone UIKit packages for iOS 17 and later
+
 Output: build/tweak/dev.px86.encore-lite_<version>_<architecture>.deb. The architecture says what kind of jailbreak a package is
 for, not which chip: iphoneos-arm is rootful, iphoneos-arm64 rootless and iphoneos-arm64e RootHide. No Apple files go in;
 components() lists everything.
@@ -189,9 +191,10 @@ def archive(files):
     return lzma.compress(raw.getvalue(), preset=9)
 
 
-def package(architecture, files):
+def package(architecture, files, *, uikit=False):
+    metadata = HERE / ('uikit-package' if uikit else 'package')
     root = JAILBREAKS[architecture][1]
-    fill = lambda name: (HERE / 'package' / name).read_text().replace('@ARCHITECTURE@', architecture).replace('@ROOT@', root).replace(
+    fill = lambda name: (metadata / name).read_text().replace('@ARCHITECTURE@', architecture).replace('@ROOT@', root).replace(
         '@STATE@', '/var/root/Library/encore-lite' if architecture == 'iphoneos-arm64' else '/var/lib/encore-lite')     # kState in main.mm
     files = {root.lstrip('/') + '/' * bool(root) + name: file for name, file in files.items()}
     for name, (data, _mode) in files.items():
@@ -201,7 +204,8 @@ def package(architecture, files):
     size = sum(len(d) for d, _ in files.values()) // 1024
     meta = {'control': ((control.rstrip('\n') + '\nInstalled-Size: %d\n' % size).encode(), 0o644),
             'md5sums': (''.join('%s  %s\n' % (hashlib.md5(d).hexdigest(), n) for n, (d, _) in sorted(files.items())).encode(), 0o644)}
-    for script in ('preinst', 'postinst', 'prerm', 'postrm'):
+    scripts = ('preinst',) if uikit else ('preinst', 'postinst', 'prerm', 'postrm')
+    for script in scripts:
         meta[script] = (fill(script).encode(), 0o755)
     fields = dict(line.split(': ', 1) for line in control.splitlines() if ': ' in line and line[0] != ' ')
     out = OUT / ('%s_%s_%s.deb' % (fields['Package'], fields['Version'], fields['Architecture']))
@@ -212,9 +216,28 @@ def package(architecture, files):
     return out
 
 
+def uikit_packages():
+    """Build the independent iOS 17+ plug-in without the iOS 16 runtime or any system jobs."""
+    import build_uikit
+    out = ROOT / 'build/uikit'
+    out.mkdir(parents=True, exist_ok=True)
+    OUT.mkdir(parents=True, exist_ok=True)
+    plugin = out / 'EncoreUIKit17.dylib'
+    build_uikit.compile_ios(build_uikit.SOURCE / 'EncoreUIKit16.m', plugin, '17.0',
+                            ['-DENCORE_UIKIT17', '-dynamiclib', '-install_name', '@rpath/' + plugin.name])
+    build_uikit.sign(plugin)
+    files = {TWEAKS + plugin.name: (plugin.read_bytes(), 0o755),
+             TWEAKS + 'EncoreUIKit17.plist': ((build_uikit.SOURCE / 'EncoreUIKit16.plist').read_bytes(), 0o644),
+             'usr/share/doc/encore-lite-uikit/LICENSE': ((ROOT / 'LICENSE').read_bytes(), 0o644)}
+    for architecture in JAILBREAKS:
+        print(package(architecture, files, uikit=True))
+
+
 def main():
+    if sys.argv[1:] == ['--uikit']:
+        return uikit_packages()
     if sys.argv[1:] not in ([], ['--host']):        # a build replaces the packages of the version in package/control
-        sys.exit('usage: build.py [--host]')
+        sys.exit('usage: build.py [--host | --uikit]')
     (OUT / 'host').mkdir(parents=True, exist_ok=True)
     data = data_files()
     if '--host' in sys.argv:

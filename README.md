@@ -8,7 +8,8 @@ cache as ordinary libraries.
 
 There is a package for Sileo at <https://repo.px86.dev>. It adapts apps on the phone, right after the App Store installs them, and
 covers apps that work with iOS 16's own SwiftUI. It comes for rootful, rootless and RootHide jailbreaks, for any chip.
-See [docs/TWEAK.md](docs/TWEAK.md).
+An experimental [iOS 17+ UIKit package](docs/TWEAK.md#ios-17-and-later) adds missing methods to apps that already launch.
+The full installation and adaptation workflow requires iOS 16. See [docs/TWEAK.md](docs/TWEAK.md).
 
 This is a research project tested on one device (iPhone X, iOS 16.7), and **a fresh clone does not build**: it needs inputs that cannot be
 distributed (below).

@@ -69,7 +69,7 @@ def compile_ios(source, dest, version, flags):
     libraries = {line.split(' (compatibility version')[0].strip()
                  for line in read('otool', '-L', dest).splitlines()[1:]}
     if dest.suffix == '.dylib':
-        libraries.remove(f'@rpath/{NAME}.dylib')
+        libraries.remove(f'@rpath/{dest.name}')
         if read('nm', '-gjU', dest).strip():
             raise ValueError('Unexpected exported symbols in plug-in')
         imports = set(read('nm', '-ju', dest).splitlines())

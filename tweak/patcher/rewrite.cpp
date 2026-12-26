@@ -532,6 +532,12 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
             stubUse(data, only, used);
             for (uint32_t i : candidates) if (only.count(i) || (starts(now.entries[i].name, "_$s") && used.count(i))) {
                 setOrdinal(data, now.entries[i], compat); report.standIns++;
+                // Only system imports from the approved Swift modules reach here. Bound the
+                // output and reject control characters in names supplied by the binary.
+                const auto &name = now.entries[i].name;
+                if (report.collectStandIns && report.standInNames.size() < 32 && name.size() <= 256 &&
+                    name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_$") == std::string::npos)
+                    report.standInNames.insert(name);
             }
         }
         for (uint64_t at : unneeded(data, encore_parse_imports(data).entries, sys)) store<uint32_t>(data, at, LC_WEAK);

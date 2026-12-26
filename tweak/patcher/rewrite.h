@@ -47,7 +47,11 @@ struct RewriteSettings {
     std::unordered_set<std::string> catalog;                 // "leaf\tsymbol"
 };
 
-struct RewriteReport { int redirected = 0, weakened = 0, standIns = 0; bool addedLibrary = false; };
+struct RewriteReport {
+    int redirected = 0, weakened = 0, standIns = 0;
+    bool addedLibrary = false, collectStandIns = false;
+    std::set<std::string> standInNames;
+};
 
 std::string encore_library_leaf(const std::string &path);
 bool encore_is_macho(const Bytes &data);

@@ -11,6 +11,16 @@ The repository also carries ElleKit, so that Sileo can install it as a dependenc
 with its license. It carried AppSync Unified too until 0.2.0. Other repositories have the same files under another package name
 (CyPwn's is `xyz.cypwn.appsyncunified`), and dpkg refuses to install ours over them. The package accepts any of those names.
 
+## Checking the iOS version
+
+If Sileo reports an unmet `firmware (<< 17.0)` dependency with 0.4.13, check the iOS version in Settings → General → About
+and compare it with `dpkg-query -W firmware`. Include both versions and the Sileo version in a report.
+The dependency error alone does not establish which iOS version is running.
+
+The package asks Sileo for `firmware (>= 16.0)`. The [pre-install script](../tweak/package/preinst) checks the running kernel
+before unpacking and only accepts Darwin 22 (iOS 16). This lets an iOS 16 device with a higher reported firmware version
+reach the check. On iOS 17 or later Sileo may now download the package, but installation will still fail.
+
 ## What happens
 
 1. `EncoreInstaller` ([source](../tweak/installer/EncoreInstaller.m)) lets the App Store deliver, and the installer accept, apps

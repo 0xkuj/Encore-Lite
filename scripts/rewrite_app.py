@@ -476,6 +476,13 @@ def rewrite_macho(src, dst, catalog, missing, exports, forced, compat_path,
         struct.pack_into('<I', data, flags_off, flags & ~SG_READ_ONLY)
         cleared += 1
 
+    def reported_missing(path, leaf, name):
+        # The probe may name an unavailable provider without listing every symbol.
+        # A bundled framework can have the same leaf as the absent system one.
+        return name in missing.get(leaf, ()) or (
+            leaf in unavailable_libs and path.startswith(('/System/Library/', '/usr/lib/swift/'))
+            and not ios16_exports(path))
+
     # Determine overlay libraries needed directly because the compat library
     # does not re-export them.
     direct_overlays = set()
@@ -493,7 +500,7 @@ def rewrite_macho(src, dst, catalog, missing, exports, forced, compat_path,
                          and bool(ios16_exports(lib_path)) and name not in ios16_exports(lib_path)
                          and name not in SPLIT_OVERLAY_SYMBOLS)
         missing_here = ((leaf, name) in catalog or leaf in UNMAPPED_LIBS or
-                        (leaf in missing and name in missing[leaf]) or in_overlay or absent_in_tbd
+                        reported_missing(lib_path, leaf, name) or in_overlay or absent_in_tbd
                         or absent_framework(lib_path))
         if not missing_here or name in exports or not in_overlay:
             continue
@@ -508,7 +515,7 @@ def rewrite_macho(src, dst, catalog, missing, exports, forced, compat_path,
             return None
         # Absent from its library: by the export list, or, without one (os.framework), by the phone probe.
         listed = ios16_exports(path)
-        if (name in listed) if listed else (name not in missing.get(macho.lib_leaf(path), ())):
+        if (name in listed) if listed else not reported_missing(path, macho.lib_leaf(path), name):
             return None
         # iOS 18 split SwiftUI in two. Xcode links the half through the whole, other tools name it directly.
         if macho.lib_leaf(path) == 'SwiftUICore' and name in ios16_exports(SWIFTUI):
@@ -636,7 +643,7 @@ def rewrite_macho(src, dst, catalog, missing, exports, forced, compat_path,
                          and bool(ios16_exports(lib_path)) and name not in ios16_exports(lib_path)
                          and name not in SPLIT_OVERLAY_SYMBOLS)
         missing_here = ((leaf, name) in catalog or leaf in UNMAPPED_LIBS or
-                        (leaf in missing and name in missing[leaf]) or in_overlay or absent_in_tbd
+                        reported_missing(lib_path, leaf, name) or in_overlay or absent_in_tbd
                         or absent_framework(lib_path))
         if not missing_here:
             continue
@@ -716,7 +723,7 @@ def rewrite_macho(src, dst, catalog, missing, exports, forced, compat_path,
             # Absent on iOS 16: by the library's export list, or, for a library without one, by the
             # on-device symbol probe.
             absent = (name not in ios16_exports(path) if ios16_exports(path)
-                      else name in missing.get(macho.lib_leaf(path), ()))
+                      else reported_missing(path, macho.lib_leaf(path), name))
             if (path.startswith(('/System/', '/usr/lib/')) and name not in exports and name not in reexported
                     and absent and plain_function_name(name)
                     and (stand_in_any or mangled_module(name) in STAND_IN_MODULES)):

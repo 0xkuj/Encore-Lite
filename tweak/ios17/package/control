@@ -1,7 +1,7 @@
 Package: dev.px86.encore-lite17
 Name: Encore Lite (iOS 17)
 Version: 0.4.11
-Architecture: iphoneos-arm64
+Architecture: @ARCHITECTURE@
 Section: Tweaks
 Maintainer: Encore-Lite iOS 17 port
 Depends: firmware (>= 17.0), firmware (<< 17.4), ellekit, ai.akemi.appsyncunified | xyz.cypwn.appsyncunified | net.angelxwind.appsyncunified | com.dao.appsyncunified, ldid, launchctl

@@ -63,6 +63,7 @@ python3 tweak/ios17/build_compat.py 17.0                         once for each o
 python3 tweak/ios17/package.py                                   build/ios17/dev.px86.encore-lite17_<version>_iphoneos-arm64.deb
 ```
 
+`package.py --roothide` makes the package for RootHide (`iphoneos-arm64e`). It has not run on such a jailbreak.
 `package.py 17.0` makes a test package for one system only. The version is in `tweak/ios17/package/control`.
 
 `build_compat.py` compiles the shims this repository has for iOS 16 together with [tweak/ios17/compat](../tweak/ios17/compat), and exports

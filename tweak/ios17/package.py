@@ -1,5 +1,7 @@
 """The package for rootless iOS 17.0 to 17.3.1: build/ios17/dev.px86.encore-lite17_<version>_iphoneos-arm64.deb
 
+  package.py --roothide   the same for RootHide: ..._iphoneos-arm64e.deb. As in ../build.py, its files have no /var/jb before them, and
+                          its tools take the phone's own files as /rootfs/...
   package.py [17.0 ...]   (only some systems: a package to test, with a version below the real one) after build_compat.py for each of SYSTEMS, which makes the libraries that go into the apps (needs numpy, for ../build.py)
 
 The install hook, the patcher with its decryption helper and libraries, the control app, and a launch daemon that does what the control app
@@ -23,8 +25,13 @@ OUT = ROOT / 'build/ios17'
 WORK = OUT / 'package'
 SDK = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip()
 IOS = ['-target', 'arm64-apple-ios16.0', '-isysroot', SDK, '-O2', '-DENCORE_SYSTEM=17']
-SYSTEMS = tuple(sys.argv[1:]) or ('17.0', '17.1', '17.2', '17.3')            # encore-patch takes the folder of the phone's version (forSystem in main.mm)
-JB = 'var/jb/'
+ROOTHIDE = '--roothide' in sys.argv
+CHOSEN = tuple(a for a in sys.argv[1:] if a != '--roothide')
+SYSTEMS = CHOSEN or ('17.0', '17.1', '17.2', '17.3')            # encore-patch takes the folder of the phone's version (forSystem in main.mm)
+JB = '' if ROOTHIDE else 'var/jb/'
+PREFIX = '' if ROOTHIDE else '/var/jb'
+SYSTEM = '/rootfs' if ROOTHIDE else ''              # before one of iOS's own files, for the jailbreak's tools
+ARCHITECTURE = 'iphoneos-arm64e' if ROOTHIDE else 'iphoneos-arm64'
 TWEAKS = 'Library/MobileSubstrate/DynamicLibraries/'
 NOT_NEEDED = ('com.apple.private.mobileinstall.allowedSPI',)        # of the control app: it installs nothing here
 
@@ -37,7 +44,7 @@ def run(*command):
 def patcher():
     def compile_(source):
         o = WORK / (source.stem + '.o')
-        run('clang++', *IOS, '-std=c++17', '-DENCORE_JAILBREAK=1', '-w', *(['-fobjc-arc'] if source.suffix == '.mm' else []), '-c', source, '-o', o)
+        run('clang++', *IOS, '-std=c++17', '-DENCORE_JAILBREAK=%d' % (2 if ROOTHIDE else 1), '-w', *(['-fobjc-arc'] if source.suffix == '.mm' else []), '-c', source, '-o', o)
         return o
     with ThreadPoolExecutor() as pool:
         objects = list(pool.map(compile_, [ROOT / 'tweak/patcher' / n for n in ('metallib.cpp', 'fixups.cpp', 'rewrite.cpp', 'exports.cpp', 'main.mm')]))
@@ -132,23 +139,25 @@ def main():
         **{'usr/share/doc/encore-lite/' + p.name: (p, 0o644) for p in sorted((ROOT / 'docs/licenses').iterdir())},
     }
     data = {JB + name: (path.read_bytes(), mode) for name, (path, mode) in files.items()}
-    log = '/var/jb/var/log/encore-patch.log'
+    log = PREFIX + '/var/log/encore-patch.log'
     data[JB + 'Library/LaunchDaemons/dev.px86.encore-lite17.requests.plist'] = (plistlib.dumps(dict(
-        Label='dev.px86.encore-lite17.requests', ProgramArguments=['/var/jb/usr/bin/encore-patch', 'requests'], RunAtLoad=True, UserName='root',
-        WatchPaths=['/var/containers/Bundle/Application', '/private/var/tmp/encore-choices'], ProcessType='Interactive', EnablePressuredExit=False,
+        Label='dev.px86.encore-lite17.requests', ProgramArguments=[PREFIX + '/usr/bin/encore-patch', 'requests'], RunAtLoad=True, UserName='root',
+        WatchPaths=[SYSTEM + '/var/containers/Bundle/Application', SYSTEM + '/private/var/tmp/encore-choices'], ProcessType='Interactive', EnablePressuredExit=False,
         StandardOutPath=log, StandardErrorPath=log, EnvironmentVariables={'PATH': '/usr/bin:/bin:/usr/sbin:/sbin'})), 0o644)
+    if ROOTHIDE: assert not any(b'/var/jb' in data[n][0] for n in data if n.endswith('.plist')), 'a path of a rootless jailbreak'
     for name, (content, _mode) in data.items(): assert b'/Users/' not in content, 'a path of this computer in ' + name
-    control_ = (HERE / 'package/control').read_text().rstrip('\n') + '\nInstalled-Size: %d\n' % (sum(len(d) for d, _ in data.values()) // 1024)
+    fill = lambda name: (HERE / 'package' / name).read_text().replace('@ROOT@', PREFIX).replace('@SYSTEM@', SYSTEM).replace('@ARCHITECTURE@', ARCHITECTURE)
+    control_ = fill('control').rstrip('\n') + '\nInstalled-Size: %d\n' % (sum(len(d) for d, _ in data.values()) // 1024)
     meta = {'control': (control_.encode(), 0o644),
             'md5sums': (''.join('%s  %s\n' % (hashlib.md5(d).hexdigest(), n) for n, (d, _) in sorted(data.items())).encode(), 0o644),
-            **{n: ((HERE / 'package' / n).read_bytes(), 0o755) for n in ('postinst', 'prerm', 'postrm')}}
-    if sys.argv[1:]: control_ = re.sub(r'(?m)^(Version: .*)$', r'\1~test%d' % (time.time() // 60), control_)
+            **{n: (fill(n).encode(), 0o755) for n in ('postinst', 'prerm', 'postrm')}}
+    if CHOSEN: control_ = re.sub(r'(?m)^(Version: .*)$', r'\1~test%d' % (time.time() // 60), control_)
     meta['control'] = (control_.encode(), 0o644)
     version = next(line[9:] for line in control_.splitlines() if line.startswith('Version: '))
     deb = b'!<arch>\n'
     for name, content in (('debian-binary', b'2.0\n'), ('control.tar.xz', archive(meta)), ('data.tar.xz', archive(data))):
         deb += ('%-16s%-12d%-6d%-6d%-8s%-10d`\n' % (name, TIME, 0, 0, '100644', len(content))).encode() + content + b'\n' * (len(content) % 2)
-    out = OUT / ('dev.px86.encore-lite17_%s_iphoneos-arm64.deb' % version)
+    out = OUT / ('dev.px86.encore-lite17_%s_%s.deb' % (version, ARCHITECTURE))
     out.write_bytes(deb)
     print('%s: %d files, %.1f MB' % (out, len(data), len(deb) / 1e6))
 

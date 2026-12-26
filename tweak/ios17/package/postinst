@@ -1,13 +1,13 @@
-#!/var/jb/bin/sh
+#!@ROOT@/bin/sh
 # Restart what the install hook is loaded into (launchd starts these again when they are needed), start the job that serves the control
 # app, and put that app on the Home Screen. No app is patched here.
-PATH="/var/jb/usr/bin:/var/jb/bin:/var/jb/usr/sbin:/var/jb/sbin:$PATH"
+PATH="@ROOT@/usr/bin:@ROOT@/bin:@ROOT@/usr/sbin:@ROOT@/sbin:$PATH"
 [ "$1" = configure ] || exit 0
-mkdir -p /var/jb/var/log
+mkdir -p @ROOT@/var/log
 for name in installd appstored installcoordinationd com.apple.MobileInstallationHelperService; do killall -9 "$name" 2>/dev/null; done
-job=/var/jb/Library/LaunchDaemons/dev.px86.encore-lite17.requests.plist
+job=@ROOT@/Library/LaunchDaemons/dev.px86.encore-lite17.requests.plist
 launchctl unload "$job" 2>/dev/null
 launchctl load "$job"
-uicache -p /var/jb/Applications/EncoreLite.app 2>/dev/null
+uicache -p @ROOT@/Applications/EncoreLite.app 2>/dev/null
 encore-patch network || true                 # iPhones made for China
 exit 0

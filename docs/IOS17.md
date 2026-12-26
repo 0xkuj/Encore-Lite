@@ -1,6 +1,7 @@
 # iOS 17
 
-`dev.px86.encore-lite17` runs App Store apps that require up to iOS 18 on iOS 17.0 to 17.3.1, on rootless jailbreaks (`iphoneos-arm64`).
+`dev.px86.encore-lite17` runs App Store apps that require up to iOS 18 on iOS 17.0 to 17.3.1, on rootless (`iphoneos-arm64`) and RootHide
+(`iphoneos-arm64e`) jailbreaks.
 It shares the installer hook, the patcher and the control app with the package for iOS 16 ([TWEAK.md](TWEAK.md)); what differs is built
 with `ENCORE_SYSTEM=17` or is in [tweak/ios17](../tweak/ios17). Without that definition the iOS 16 package keeps its behaviour, except that
 the control app's menu for a patched app also offers to open it.
@@ -13,7 +14,9 @@ It needs ElleKit, AppSync Unified, ldid and launchctl. SpringBoard has to be res
 |---|---|---|
 | iOS 17.0 | iPhone 12 mini, Dopamine | ChatGPT, Claude, Gemini, Google Meet, Life Time, Muse, Perplexity and Slack open |
 | iOS 17.1.1 | iPhone 15 Pro, Dopamine | 0.4.11 installs and patches ChatGPT, Claude, FlashScore, Google Calendar, Grok, Mastodon, Muse, Perplexity and Shazam; what 0.4.11 fixes was tested on 17.0 only |
-| iOS 17.2 to 17.3.1 | none | the libraries are built from these systems' exports, and never ran |
+| iOS 17.2.1 | iPhone 15 Pro Max, RootHide | Claude opens with 0.4.12; nothing else was reported |
+| iOS 17.2 to 17.3.1, rootless | none | never ran |
+| iOS 17.3, 17.3.1 | none | the library is built from the system's exports, and never ran with 0.4.12 |
 
 That an app opens does not say that all of it works. Known problems: Airalo ends itself in its payment library, ChatGPT's widget exceeds
 the memory limit, and features that need a whole framework of iOS 18, such as Vision's new requests, are not there.
@@ -28,6 +31,8 @@ Apps that require iOS 26 cannot run.
   `/private/var/tmp/encore-update.<bundle id>`, which counts for a day and is removed after the update.
   An app without its program file is the App Store's stand-in for a download, not an app that works, and is not kept.
   To make that list, the control app asks Apple's public lookup service (`itunes.apple.com/lookup`) what the apps with an update need.
+- **Crash reporters are refused from 17.2 on.** Since iOS 17.2 the kernel can end an app whose crash reporter asks for its exceptions the usual
+  way; Claude was gone at launch. `compat/ExceptionPorts17.c` answers such a request with an error, only in the libraries for 17.2 and 17.3.
 - **Previous versions are noted.** `versions.plist`, in the state folder, has the version of each app and the ones before, with the
   App Store's identifier of the version.
 - **A library for each system.** 17.0, 17.1, 17.2 and 17.3 each have their own `EncoreApps16.dylib` (the name the shims look for). iOS 17
@@ -63,7 +68,7 @@ python3 tweak/ios17/build_compat.py 17.0                         once for each o
 python3 tweak/ios17/package.py                                   build/ios17/dev.px86.encore-lite17_<version>_iphoneos-arm64.deb
 ```
 
-`package.py --roothide` makes the package for RootHide (`iphoneos-arm64e`). It has not run on such a jailbreak.
+`package.py --roothide` makes the package for RootHide (`iphoneos-arm64e`). It ran on iOS 17.2.1.
 `package.py 17.0` makes a test package for one system only. The version is in `tweak/ios17/package/control`.
 
 `build_compat.py` compiles the shims this repository has for iOS 16 together with [tweak/ios17/compat](../tweak/ios17/compat), and exports

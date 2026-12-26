@@ -1,4 +1,3 @@
-#import "../AppStoreConnect.h"
 #import "../DecryptDayMode.h"
 #import "../Localization.h"
 #import "Install.h"
@@ -97,13 +96,6 @@ static NSString *installedPath(NSString *identifier) {
     return nil;
 }
 
-NSDictionary *EncoreInstalledInfo(NSString *identifier) {
-    NSString *path = installedPath(identifier);
-    if (!path) return nil;
-    NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[path stringByAppendingPathComponent:@"Info.plist"]];
-    return [info[@"CFBundleIdentifier"] isEqual:identifier] ? info : nil;
-}
-
 static NSString *install(NSString *ipa, NSString *identifier, NSDictionary *metadata, void (^progress)(NSString *)) {
     id workspace = ((id (*)(id, SEL))objc_msgSend)(NSClassFromString(@"LSApplicationWorkspace"), NSSelectorFromString(@"defaultWorkspace"));
     SEL run = NSSelectorFromString(@"installApplication:withOptions:error:usingBlock:");
@@ -139,7 +131,6 @@ void EncoreInstallIPA(NSString *ipa, NSString *itemID, NSString *name, NSString 
         NSDictionary *info = infoOfIPA(ipa);
         NSString *identifier = text(info[@"CFBundleIdentifier"]), *minimum = text(info[@"MinimumOSVersion"]), *error = nil;
         if (!identifier.length || [identifier containsString:@"/"] || [identifier hasPrefix:@"."]) error = EL(@"install.invalid");
-        else if (ELAppleIdentifier(identifier) || [itemID isEqual:ELConnectItem]) error = EL(@"connect.official");
         // iOS 16 cannot open the encryption of apps for iOS 26 and 27, so those are taken only from decrypt.day, which has them decrypted.
         else if (ELNeedsDecryptDay(minimum.UTF8String) && ELDecryptDay() == ELDecryptDayOff) error = [NSString stringWithFormat:EL(@"install.version"), minimum];
         else {

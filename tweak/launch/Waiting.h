@@ -1,6 +1,6 @@
 // Whether an installed app still waits for encore-patch. Shared by EncoreLaunch and its test on the Mac.
 #import <Foundation/Foundation.h>
-#import "../AppStoreConnect.h"
+#import "../AppleApps.h"
 #import "../../shims/common/SystemVersion.h"
 #include <fcntl.h>
 #include <string.h>

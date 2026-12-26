@@ -49,7 +49,7 @@ int main(void) {
     assert(encore_eligible(host, "org.example.demo", "APPL", "17"));
     assert(encore_eligible(host, "org.example.demo", "APPL", "18.2"));
     assert(encore_eligible(host, "org.example.demo", "APPL", "26.1.4"));
-    assert(encore_eligible(host, "com.apple.TestFlight", "APPL", "18"));
+    assert(!encore_eligible(host, "com.apple.TestFlight", "APPL", "18"));
     assert(encore_eligible(host, "com.openai.chat", "APPL", "18"));
     assert(!encore_eligible(host, "org.example.demo", "XPC!", "17.0"));
     assert(!encore_eligible(17u << 16, "org.example.demo", "APPL", "18.2"));
@@ -58,7 +58,7 @@ int main(void) {
     assert(!encore_eligible(host, "", "APPL", "18.2"));
     assert(!encore_eligible(host, "org.example.demo", NULL, "18.2"));
     assert(encore_eligible(host, "COM.OpenAI.Chat", "APPL", "18"));
-    assert(encore_eligible(host, "CoM.ApPlE.Example", "APPL", "18"));
+    assert(!encore_eligible(host, "CoM.ApPlE.Example", "APPL", "18"));
     assert(!encore_eligible(host, "org..example", "APPL", "18"));
     assert(!encore_eligible(host, "org.example/", "APPL", "18"));
     assert(!encore_eligible(host, "org.example.", "APPL", "18"));

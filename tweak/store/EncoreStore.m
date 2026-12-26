@@ -6,7 +6,6 @@
 // a button's app needs, so for the second its listing is looked up; until that is known the button is Apple's.
 //
 // OfferButton is a plain UIView whose taps the App Store handles elsewhere, so a tap recognizer on the button takes them first.
-#import "../AppStoreConnect.h"
 #import "../DecryptDayMode.h"
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
@@ -101,10 +100,7 @@ static NSString *escaped(NSString *s) {
     return [s stringByAddingPercentEncodingWithAllowedCharacters:plain];
 }
 
-// A search can identify an Apple app before it has ever been installed.
-// Remember which names should keep the native button on subsequent layouts.
 static NSHashTable<UIView *> *buttons;       // those laid out so far
-static NSMutableSet<NSString *> *appleNames;  // main thread only
 
 static NSDictionary *listingForAppName(NSString *name) {
     if (!name.length) return nil;
@@ -199,14 +195,6 @@ static BOOL fromDecryptDay(NSString *name) {
             return;
         }
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (ELAppleIdentifier(listing[@"bundleId"]) || [adamID isEqual:ELConnectItem]) {
-                if (!appleNames) appleNames = [NSMutableSet set];
-                [appleNames addObject:name];
-                for (UIView *button in buttons.allObjects) [button setNeedsLayout];
-                NSString *url = [@"https://apps.apple.com/app/id" stringByAppendingString:adamID];
-                [UIApplication.sharedApplication openURL:[NSURL URLWithString:url] options:@{} completionHandler:nil];
-                return;
-            }
             os_log(OS_LOG_DEFAULT, "EncoreStore: decrypt.day id%{public}@", adamID);
             NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"encorelite://decrypt?id=id%@&name=%@", adamID, escaped(name)]];
             [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
@@ -309,8 +297,7 @@ static void hookedLayout(UIView *self, SEL _cmd) {
     if (name && ![logged[name] isEqual:line]) { logged[name] = line; os_log(OS_LOG_DEFAULT, "EncoreStore: '%{public}@' %{public}@", name, line); }
     if (!download && !update) return;
 
-    if (ELAppleIdentifier(identifier) || [name isEqual:@"App Store Connect"] || (name && [appleNames containsObject:name]) ||
-        ELConnectActive() || (!identifier && !fromDecryptDay(name))) {         // the App Store's own business
+    if (!identifier && !fromDecryptDay(name)) {         // the App Store's own business
         if (before.shown && [title.text isEqualToString:before.shown]) title.text = text;
         before.shown = nil;
         return;

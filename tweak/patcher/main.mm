@@ -17,7 +17,7 @@
 //   encore-patch probe <app>           findings for the app's binaries, as tab-separated lines
 #import <Foundation/Foundation.h>
 #import "../Localization.h"
-#import "../AppStoreConnect.h"
+#import "../AppleApps.h"
 #import "../../shims/common/SystemVersion.h"
 #import <CommonCrypto/CommonDigest.h>
 #import <UserNotifications/UserNotifications.h>
@@ -565,7 +565,7 @@ static bool marked(NSString *identifier, NSString *path) {
 }
 
 static Condition conditionOf(const App &a, uint32_t *built = nullptr);
-static std::vector<App> installedApps(bool includeApple = false) {
+static std::vector<App> installedApps() {
     const uint32_t host = ELHostVersion();
     std::vector<App> out; NSFileManager *fm = NSFileManager.defaultManager;
     for (NSString *uuid in [fm contentsOfDirectoryAtPath:kApps error:nil]) {
@@ -579,12 +579,7 @@ static std::vector<App> installedApps(bool includeApple = false) {
             const uint32_t minimum = ELVersionNumber(a.minimum);
             a.major = minimum >> 16;
             a.needsNewer = minimum > host;
-            // Apple distributes apps in user containers too. List these using their
-            // declared OS version without treating them as pending binary rewrites.
-            if (ELAppleIdentifier(a.identifier)) {
-                if (includeApple) out.push_back(a);
-                continue;
-            }
+            if (ELAppleIdentifier(a.identifier)) continue;      // not supported
             NSDictionary *record = a.identifier.length ? recordOf(a.identifier) : nil;
             a.waits = a.identifier.length && marked(a.identifier, path);
             a.decrypted = a.waits || ([record[@"decrypted"] boolValue] && [path isEqual:record[@"path"]] && [a.version isEqual:record[@"version"]]);
@@ -1270,15 +1265,8 @@ static void report() {
     NSArray *skipped = [NSArray arrayWithContentsOfFile:statePath(@"skip.plist")];
     NSDictionary *failures = [NSDictionary dictionaryWithContentsOfFile:statePath(@"failures.plist")];
     NSMutableArray *out = [NSMutableArray array];
-    for (auto &a : installedApps(true)) @autoreleasepool {
+    for (auto &a : installedApps()) @autoreleasepool {
         if (access(a.path.fileSystemRepresentation, F_OK)) continue;
-        if (ELAppleIdentifier(a.identifier)) {
-            NSString *release = text(infoOf(a.path)[@"CFBundleShortVersionString"]);
-            [out addObject:@{@"id": a.identifier, @"name": a.name, @"minimum": a.minimum,
-                             @"version": release.length ? release : a.version,
-                             @"state": @"apple", @"restorable": @NO, @"kept": @0}];
-            continue;
-        }
         if (!a.needsNewer && !a.decrypted) continue;
         NSDictionary *record = recordOf(a.identifier), *failure = failures[a.identifier];
         const bool ours = record && describes(record, a);
@@ -1644,11 +1632,7 @@ int main(int argc, char **argv) {
         NSString *command = argc > 1 ? args[1] : @"";
         try {
             if ([command isEqual:@"list"]) {
-                for (auto &a : installedApps(true)) {
-                    if (ELAppleIdentifier(a.identifier)) {
-                        printf("%-28s %-38s iOS %-6s Apple App Store\n", a.name.UTF8String, a.identifier.UTF8String, (a.minimum ?: @"?").UTF8String);
-                        continue;
-                    }
+                for (auto &a : installedApps()) {
                     if (!a.needsNewer) continue;
                     Condition c = conditionOf(a);
                     printf("%-28s %-38s iOS %-6s %s\n", a.name.UTF8String, a.identifier.UTF8String, a.minimum.UTF8String,

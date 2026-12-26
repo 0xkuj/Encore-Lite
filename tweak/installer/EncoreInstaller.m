@@ -8,6 +8,7 @@
 // control app allowed it for this app within the last day (kAllowed, followed by its identifier).
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
+#include <errno.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
 #include <os/log.h>
@@ -59,8 +60,12 @@ static BOOL replacesWorking(id bundle) {
     if (![folder isKindOfClass:NSURL.class]) return YES;
     for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:folder.path error:nil]) {
         if (![name.pathExtension isEqual:@"app"]) continue;
-        NSString *info = [[folder.path stringByAppendingPathComponent:name] stringByAppendingPathComponent:@"Info.plist"];
-        id minimum = [NSDictionary dictionaryWithContentsOfFile:info][@"MinimumOSVersion"];
+        NSString *app = [folder.path stringByAppendingPathComponent:name];
+        NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[app stringByAppendingPathComponent:@"Info.plist"]];
+        // What the App Store shows while it downloads a new app is one without a program, and says nothing of a version.
+        NSString *program = info[@"CFBundleExecutable"];
+        if ([program isKindOfClass:NSString.class] && access([app stringByAppendingPathComponent:program].fileSystemRepresentation, F_OK) && errno == ENOENT) return NO;
+        id minimum = info[@"MinimumOSVersion"];
         if (![minimum isKindOfClass:NSString.class]) return YES;
         NSArray<NSString *> *parts = [minimum componentsSeparatedByString:@"."];
         NSInteger (^part)(NSUInteger) = ^NSInteger(NSUInteger i) { return i < parts.count ? parts[i].integerValue : 0; };

@@ -9,4 +9,5 @@ job=/var/jb/Library/LaunchDaemons/dev.px86.encore-lite17.requests.plist
 launchctl unload "$job" 2>/dev/null
 launchctl load "$job"
 uicache -p /var/jb/Applications/EncoreLite.app 2>/dev/null
+encore-patch network || true                 # iPhones made for China
 exit 0

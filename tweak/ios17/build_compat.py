@@ -147,7 +147,7 @@ SALVAGED = [
       ('CoreTransferable', 'CoreTransferable'), ('Codable', 'Swift'), ('WebKitProxies', 'WebKit'), ('PassKitLater', 'PassKit'), ('FileTypes', 'UniformTypeIdentifiers'),
       ('ShazamKit', 'ShazamKit'), ('Contacts', 'Contacts'))),
 ]
-CSOURCES = ['missing/swiftui/Popover.c', 'missing/swiftui/Popover.s', '../tweak/ios17/compat/Period17.c', '../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/NewerSystem.c', 'mobile/ActivityKitRequest.s', 'missing/runtime/TaskEntries.c', 'missing/runtime/DeinitOnExecutor.c', 'missing/runtime/StartOnMainActor.c', '../tweak/ios17/compat/Glyph17.m', '../tweak/ios17/compat/WebCredentials17.m',
+CSOURCES = ['mobile/LocalAuthPolicy.m', 'missing/swiftui/Popover.c', 'missing/swiftui/Popover.s', '../tweak/ios17/compat/Period17.c', '../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/NewerSystem.c', 'mobile/ActivityKitRequest.s', 'missing/runtime/TaskEntries.c', 'missing/runtime/DeinitOnExecutor.c', 'missing/runtime/StartOnMainActor.c', '../tweak/ios17/compat/Glyph17.m', '../tweak/ios17/compat/WebCredentials17.m',
             'missing/small/ToolPicker.m', 'mobile/AsyncIteratorThunk.s', 'mobile/AsyncIteratorThunkSize.c', 'mobile/AssociatedWitness.c', 'mobile/NewerConstants.m', 'mobile/NewerFunctions.m',
             'mobile/MissingFunctions.c', 'mobile/MissingFunctionThunks.s', 'mobile/MissingData.c', 'mobile/MissingClasses.m', 'missing/frameworks/Smaller.c',
             'missing/runtime/Descriptors.s', 'runtime/compat.c', 'missing/uikit/UIKitClasses.m', 'missing/uikit/ServiceClasses.m', 'missing/uikit/AVClasses.m',
@@ -155,7 +155,7 @@ CSOURCES = ['missing/swiftui/Popover.c', 'missing/swiftui/Popover.s', '../tweak/
 # Linked whatever is wanted: they work by themselves.
 ALWAYS = ['../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/MissingFunctions.c', 'mobile/MissingData.c', 'mobile/MissingClasses.m', 'runtime/compat.c', 'mobile/AssociatedWitness.c', 'mobile/AsyncIteratorThunk.s',
           'mobile/AsyncIteratorThunkSize.c', 'mobile/MissingFunctionThunks.s', 'mobile/UIKitSelectors.m', 'mobile/AppSelectorGaps.m', 'mobile/OSVersion.m',
-          '../tweak/ios17/compat/WebCallback.m',
+          '../tweak/ios17/compat/WebCallback.m', 'mobile/LocalAuthPolicy.m',
           '../tweak/ios17/compat/Period17.c',
           '../tweak/ios17/compat/Encore17.c']
 # Exported although iOS 17.0 has them (the reasons are in docs/REWRITE-IOS16.md), and the stand-ins the patcher names.
@@ -173,6 +173,22 @@ STANDINS = ['_encore_async_stub', '_encore_async_fp_stub']
 def defined_names(path):        # also those that only are another name of something the system has ("I")
     lines = [l.split() for l in subprocess.check_output(['nm', '-g', path], text=True).splitlines()]
     return [w[2] if len(w[0]) == 16 else w[1] for w in lines if len(w) > 1 and w[0] != 'U' and (len(w[0]) == 16 or w[0] == 'I')]
+
+
+def pack_names(run, objects):       # compat/PackNames17.cpp with a private copy of Swift's demangler
+    swift, out, parts = SWIFT_SOURCES.parents[2], OUT / 'PackNames17.o', []
+    cxx = ['clang++', '-std=c++17', '-O2', '-w', '-fno-exceptions', '-fno-rtti', '-target', TARGET, '-isysroot', SDK, '-DNDEBUG', '-fvisibility=hidden',
+           '-fvisibility-inlines-hidden', '-ffile-prefix-map=%s/=' % ROOT, '-DSWIFT_INLINE_NAMESPACE=__encore', '-DSWIFT_RUNTIME_STDLIB_INTERNAL',
+           '-DSWIFT_TARGET_LIBRARY_NAME=swiftRuntimeCore', '-D__SWIFT_CURRENT_DYLIB=swiftCore', '-I', ROOT / 'scripts/modern/swiftrt/proto/gen',
+           *(a for f in ('include', 'stdlib/public/SwiftShims', 'stdlib/public/runtime', 'stdlib/include') for a in ('-I', swift / f)), '-c']
+    for source in [HERE / 'compat/PackNames17.cpp', *(swift / 'stdlib/public/LLVMSupport' / (n + '.cpp') for n in ('SmallVector', 'ErrorHandling')),
+                   *(swift / 'lib/Demangling' / (n + '.cpp') for n in ('Demangler', 'ManglingUtils', 'Punycode', 'Remangler', 'OldRemangler', 'NodeDumper',
+                                                                       'NodePrinter', 'DemanglingErrorHandling', 'CrashReporter'))]:
+        parts.append(OUT / ('pack_%s.part' % source.stem))
+        name, code, error = run('PackNames17', [*cxx, source, '-o', parts[-1]])
+        if code: return name, code, error
+    objects['PackNames17'] = out
+    return run('PackNames17', ['ld', '-r', '-arch', 'arm64', '-exported_symbol', '_encore_pack_conformances', *parts, '-o', out])
 
 
 def main():
@@ -221,6 +237,7 @@ def main():
             '-O', '-wmo', '-enable-library-evolution', '-enable-builtin-module', '-suppress-warnings', '-Xfrontend', '-disable-availability-checking',
             *(f for v in ('5.9', '6.0', '6.1', '6.2') for f in ('-Xfrontend', '-define-availability', '-Xfrontend', 'SwiftStdlib %s:iOS 17.0' % v)),
             '-emit-object', ROOT / 'scripts/modern/swiftrt/proto/StdlibInternals.swift', *ranges, SHIMS / 'missing/runtime/RangeSetOperations.swift', '-o', objects['RangeSet']]))
+        jobs.append(pool.submit(pack_names, run, objects))
         failed = [(n, e) for n, c, e in (j.result() for j in jobs) if c]
     for name, error in failed:
         print('NOT COMPILED', name, '|', '\n   '.join([l.rsplit('/', 1)[-1] for l in error.splitlines() if 'error:' in l and l[:1] != ' '][:14])[:1800])

@@ -328,6 +328,24 @@ void encore_read_library(const Bytes &d, std::unordered_set<std::string> &export
     });
 }
 
+// An app can replace functions of the Swift runtime, with a table for each version of Swift in a section named after it. Claude does:
+// it keeps some conformances where only its own functions find them, and has tables from Swift 6.0 on. iOS 17's Swift, 5.9, takes the
+// same table: conformsToProtocol, conformsToProtocol2 and conformsToProtocolCommon are entries 10 to 12 and getKeyPath is 13 in both.
+// Returns where the section's name is, or 0 when there is nothing to rename.
+static uint64_t newerHooks(const Bytes &d, const std::string &wanted) {
+    if (wanted.empty() || !encore_is_executable(d)) return 0;    // the runtime only looks in the program itself
+    uint64_t found = 0; bool has = false;
+    eachCommand(d, [&](uint32_t cmd, uint32_t, uint64_t at) {
+        if (cmd != LC_SEGMENT || strncmp((const char *)d.data() + at + 8, "__DATA", 16)) return;
+        for (uint32_t i = 0, n = load<uint32_t>(d, at + 64); i < n; i++) {
+            const uint64_t section = at + 72 + (uint64_t)i * 80; char name[17] = {}; memcpy(name, d.data() + section, 16);
+            if (wanted == name) has = true;
+            if (!strcmp(name, "__swift60_hooks")) found = section;
+        }
+    });
+    return has ? 0 : found;
+}
+
 Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findings &found, ExportSource &sys, bool widget,
                            RewriteReport &report) {
     if (encore_is_encrypted(original)) { encore_parse_imports(original); fail("still encrypted"); }
@@ -337,6 +355,7 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
     try { for (auto &e : encore_parse_reexports(original)) info.entries.push_back(std::move(e)); }
     catch (const std::runtime_error &) {}                    // a table we cannot read stays as it is
     Bytes data = std::move(original);
+    if (uint64_t name = newerHooks(data, S.runtimeHooks)) { memset(data.data() + name, 0, 16); memcpy(data.data() + name, S.runtimeHooks.data(), std::min<size_t>(16, S.runtimeHooks.size())); }
     const uint32_t ncmds = load<uint32_t>(data, 16), sizeofcmds = load<uint32_t>(data, 20);
 
     auto inExports = [&](const std::string &n) { return S.compatExports.count(n) != 0; };
@@ -625,7 +644,7 @@ bool encore_needs_rewrite(const Bytes &original, const RewriteSettings &S, const
         info = encore_parse_imports(original);
     } catch (const std::runtime_error &) { return false; }
     try { for (auto &e : encore_parse_reexports(original)) info.entries.push_back(std::move(e)); } catch (const std::runtime_error &) {}
-    if (!unneeded(original, info.entries, sys).empty()) return true;
+    if (!unneeded(original, info.entries, sys).empty() || newerHooks(original, S.runtimeHooks)) return true;
     auto known = [](const std::map<std::string, std::unordered_set<std::string>> &m, const std::string &leaf, const std::string &n) {
         auto it = m.find(leaf); return it != m.end() && it->second.count(n) != 0;
     };

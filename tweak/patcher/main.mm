@@ -339,6 +339,9 @@ static std::unordered_set<std::string> readLines(NSString *path, bool firstWord)
 
 static RewriteSettings settingsFrom(NSString *data, NSString *compatLibrary) {
     RewriteSettings s; s.compatPath = kCompatName.UTF8String;
+#if ENCORE_SYSTEM == 17
+    s.runtimeHooks = "__swift59_hooks";
+#endif
     s.catalog = readLines([data stringByAppendingPathComponent:@"catalog.tsv"], false);
     s.forced = readLines([data stringByAppendingPathComponent:@"forced.txt"], true);
     s.splitOverlaySymbols = readLines([data stringByAppendingPathComponent:@"split-overlays.txt"], true);
@@ -358,6 +361,7 @@ static NSString *adapterOf(const RewriteSettings &s) {
         add("");
     }
     for (auto &l : s.reexportedLibraries) add(l);
+    if (!s.runtimeHooks.empty()) add(s.runtimeHooks);
     unsigned char h[32]; CC_SHA256_Final(h, &c);
     NSMutableString *hex = [NSMutableString string]; for (unsigned char b : h) [hex appendFormat:@"%02x", b]; return hex;
 }
@@ -877,6 +881,7 @@ static NSArray<NSString *> *storeLibraries(const App &a, NSSet<NSString *> *chan
 }
 
 // `settle`: accept libraries that could not be decrypted. The app may not need them at launch.
+static bool outdated(const App &a, NSDictionary *record);
 static void patchApp(const App &a, bool settle = false) {
     if (a.waits && encore_is_encrypted(readFile([a.path stringByAppendingPathComponent:a.executable]))) {    // the App Store's after all
         unlink(waitingMark(a.identifier).fileSystemRepresentation);
@@ -892,7 +897,7 @@ static void patchApp(const App &a, bool settle = false) {
         NSDictionary *record = recordOf(a.identifier);
         if (record && describes(record, a)) {
             RewriteSettings settings = settingsFrom(kData, kCompat);
-            if (![record[@"adapter"] isEqual:adapterOf(settings)]) { updateApp(a, record, settings); return; }
+            if (outdated(a, record)) { updateApp(a, record, settings); return; }
         }
         fail(@"%@ is patched already", a.name);
     }
@@ -1543,6 +1548,33 @@ static int needs(NSString *only) {
     return 0;
 }
 
+#if ENCORE_SYSTEM >= 17
+// iPhones made for mainland China ask for each app whether it may use Wi-Fi and mobile data, and never ask for one a jailbreak installed:
+// the control app could not reach the App Store. This is the answer "WLAN & Cellular", given once, for the control app alone: what is chosen
+// in Settings later stays. (As in TrollStore. It takes the entitlement com.apple.CommCenter.fine-grained: data-allowed-write.)
+static int allowNetwork(bool always) {
+    NSString *done = statePath(@"network-allowed");
+    if (!always) {
+        if (!access(done.fileSystemRepresentation, F_OK)) return 0;
+        auto ask = (CFTypeRef (*)(CFStringRef))dlsym(dlopen("/usr/lib/libMobileGestalt.dylib", RTLD_LAZY), "MGCopyAnswer");
+        id region = ask ? (__bridge_transfer id)ask(CFSTR("RegionCode")) : nil;
+        if ([region isKindOfClass:NSString.class] && ![region isEqual:@"CH"]) return 0;
+    }
+    void *telephony = dlopen("/System/Library/Frameworks/CoreTelephony.framework/CoreTelephony", RTLD_LAZY);
+    auto connect = (CFTypeRef (*)(CFAllocatorRef, void *, void *))dlsym(telephony, "_CTServerConnectionCreate");
+    auto allow = (int64_t (*)(CFTypeRef, CFStringRef, CFDictionaryRef))dlsym(telephony, "_CTServerConnectionSetCellularUsagePolicy");
+    CFTypeRef server = connect && allow ? connect(NULL, NULL, NULL) : NULL;
+    if (!server) fail(@"this iOS has no permission for the network to give");
+    int64_t error = allow(server, CFSTR("dev.px86.encorelite"), (__bridge CFDictionaryRef)@{
+        @"kCTCellularDataUsagePolicy": @"kCTCellularDataUsagePolicyAlwaysAllow", @"kCTWiFiDataUsagePolicy": @"kCTCellularDataUsagePolicyAlwaysAllow"});
+    CFRelease(server);
+    if (error) fail(@"Encore Lite was not allowed to use the network: %llx", error);
+    [NSFileManager.defaultManager createFileAtPath:done contents:nil attributes:nil];
+    say(@"Encore Lite may use Wi-Fi and mobile data");
+    return 0;
+}
+#endif
+
 int main(int argc, char **argv) {
     @autoreleasepool {
         NSArray<NSString *> *args = NSProcessInfo.processInfo.arguments; (void)argv;
@@ -1566,6 +1598,9 @@ int main(int argc, char **argv) {
             if ([command isEqual:@"restore-all"] && argc == 2) { int l = lockState(), r = restoreAll(); close(l); return r; }
             if ([command isEqual:@"one"] && argc == 5) return one(args[2], args[3], args[4]);          // for auto, which has the lock
             if ([command isEqual:@"auto"] && argc == 2) { stayAlive(); int l = lockState(), r = automatic(); close(l); return r; }
+#if ENCORE_SYSTEM >= 17
+            if ([command isEqual:@"network"] && argc <= 3) return allowNetwork(argc == 3 && [args[2] isEqual:@"always"]);
+#endif
             if ([command isEqual:@"requests"] && argc == 2) { stayAlive(); int l = lockState(), r = requested(); close(l); return r; }
             if ([command isEqual:@"metallib"] && argc == 4) {
                 MetallibResult r = retarget(args[2]);

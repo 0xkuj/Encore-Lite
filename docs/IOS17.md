@@ -26,12 +26,20 @@ Apps that require iOS 26 cannot run.
 - **Apps that work are kept.** The App Store offers versions for iOS 18 also for installed apps. The hook refuses one that would replace an
   app that works on this iOS, unless the update was started in the control app ("Apps You Can Update"). That leaves
   `/private/var/tmp/encore-update.<bundle id>`, which counts for a day and is removed after the update.
+  An app without its program file is the App Store's stand-in for a download, not an app that works, and is not kept.
   To make that list, the control app asks Apple's public lookup service (`itunes.apple.com/lookup`) what the apps with an update need.
 - **Previous versions are noted.** `versions.plist`, in the state folder, has the version of each app and the ones before, with the
   App Store's identifier of the version.
 - **A library for each system.** 17.0, 17.1, 17.2 and 17.3 each have their own `EncoreApps16.dylib` (the name the shims look for). iOS 17
   already has much of what iOS 16 lacks, such as Observation and SwiftData, and a type that exists twice breaks apps, so a library
   never has a type its system has.
+- **Swift's hook sections are renamed.** An app can bring its own conformance lookups in a section named after the Swift runtime,
+  `__swift60_hooks` or later. iOS 17's runtime reads `__swift59_hooks`, so the patcher gives the section that name (Claude).
+- **Names with a pack of conformances are rewritten.** iOS 17's Swift cannot read `HX` in a mangled type name.
+  [PackNames17.cpp](../tweak/ios17/compat/PackNames17.cpp) finds where the list starts, and `compat.c` writes it the older way.
+- **The control app gets permission for the network.** iPhones made for mainland China ask for each app, but may not ask for one that a
+  jailbreak installed. `encore-patch network` allows it once, on those iPhones only; `encore-patch network always` does it on any.
+  This has not been tried on such an iPhone.
 - decrypt.day downloads, and the App Store page without its "Requires iOS" banner, are for iOS 16 only.
 
 `/private/var/tmp/encore-installer.off` turns the hook off, as on iOS 16.

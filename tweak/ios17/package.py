@@ -43,7 +43,10 @@ def patcher():
         objects = list(pool.map(compile_, [ROOT / 'tweak/patcher' / n for n in ('metallib.cpp', 'fixups.cpp', 'rewrite.cpp', 'exports.cpp', 'main.mm')]))
     out = WORK / 'encore-patch'
     run('clang++', *IOS, *objects, '-framework', 'Foundation', '-o', out)
-    run('ldid', '-S%s' % (ROOT / 'tweak/patcher/entitlements.plist'), out)
+    rights = plistlib.loads((ROOT / 'tweak/patcher/entitlements.plist').read_bytes())
+    rights['com.apple.CommCenter.fine-grained'] = ['data-allowed-write']         # encore-patch network
+    path = WORK / 'patcher-entitlements.plist'; path.write_bytes(plistlib.dumps(rights))
+    run('ldid', '-S%s' % path, out)
     return out
 
 

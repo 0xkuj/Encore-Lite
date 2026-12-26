@@ -69,7 +69,7 @@ static NSString *packageVersion(void) {
 
 // ---- what encore-patch says -------------------------------------------------
 
-static NSString *text(id value) { return [value isKindOfClass:NSString.class] ? value : @""; }
+#include "CrashDetails.h"
 static NSArray<NSDictionary *> *appList(void) { return [NSArray arrayWithContentsOfFile:stateFile(@"status.plist")]; }
 static NSDictionary *workingNow(void) {
     NSDictionary *w = [NSDictionary dictionaryWithContentsOfFile:stateFile(@"working.plist")];
@@ -213,16 +213,9 @@ static NSArray<NSDictionary *> *recentReports(void) {
 
 // ---- crashes ----------------------------------------------------------------
 
-static NSDictionary *dictionary(id value) { return [value isKindOfClass:NSDictionary.class] ? value : @{}; }
-static NSArray *list(id value) { return [value isKindOfClass:NSArray.class] ? value : @[]; }
-static id entry(NSArray *array, id index) {
-    return [index isKindOfClass:NSNumber.class] && [index unsignedIntegerValue] < array.count ? array[[index unsignedIntegerValue]] : nil;
-}
 // What ended the process, in a line or two, and then where: the frames of the thread that did.
 static NSString *causeOf(NSData *report, NSString **frames) {
-    const char *end = report.length ? memchr(report.bytes, '\n', report.length) : NULL;
-    NSDictionary *body = end ? dictionary([NSJSONSerialization JSONObjectWithData:[report subdataWithRange:NSMakeRange((NSUInteger)(end - (const char *)report.bytes) + 1,
-                                        report.length - (NSUInteger)(end - (const char *)report.bytes) - 1)] options:0 error:nil]) : @{};
+    NSDictionary *body = reportBody(report);
     NSArray *images = list(body[@"usedImages"]);
     NSArray *stack = list(body[@"lastExceptionBacktrace"]);          // where an Objective-C exception was thrown
     if (!stack.count) stack = list(dictionary(entry(list(body[@"threads"]), body[@"faultingThread"]))[@"frames"]);
@@ -237,6 +230,8 @@ static NSString *causeOf(NSData *report, NSString **frames) {
     if (frames) *frames = lines;
     // Something dyld missed, then what a library said as it gave up, then the kind of fault.
     NSDictionary *termination = dictionary(body[@"termination"]), *exception = dictionary(body[@"exception"]);
+    NSString *privacy = privacyDetail(termination);
+    if (privacy) return privacy;
     if ([text(termination[@"namespace"]) isEqual:@"DYLD"]) {
         NSArray *reasons = list(termination[@"reasons"]).count ? list(termination[@"reasons"]) : list(termination[@"details"]);
         NSString *first = text(reasons.firstObject);
@@ -308,13 +303,21 @@ static NSURL *exportLogs(void) {
     }
     // The newest 40 of the last week.
     NSArray<NSDictionary *> *reports = recentReports();
-    int count = 0;
+    int count = 0, cellular = 0;
     for (NSDictionary *report in reports) @autoreleasepool {
-        if (count == 40) break;
+        NSString *name = [report[@"path"] lastPathComponent];
+        BOOL isCellular = [name hasPrefix:@"CommCenter-"] || [name hasPrefix:@"CommCenter."];
+        if (count == 40 && !isCellular) continue;
         NSData *data = [NSData dataWithContentsOfFile:report[@"path"] options:NSDataReadingMappedIfSafe error:nil];
+        if (isCellular) {
+            // Count only the known signal-loss stack. Never share a CommCenter report.
+            if ([processOf(reportHead(data)) isEqual:@"CommCenter"] && cellularFailure(reportBody(data))) cellular++;
+            continue;
+        }
         if (data && concerns(data, apps)) { [zip add:[@"crashes" stringByAppendingPathComponent:[report[@"path"] lastPathComponent]] data:data]; count++; }
     }
     [summary appendFormat:@"Crash reports: %d\n", count];
+    if (cellular) [summary appendFormat:@"CommCenter strlen / NEPathEventObserver crashes in the last week: %d\n", cellular];
     [zip add:@"summary.txt" data:[summary dataUsingEncoding:NSUTF8StringEncoding]];
     NSDateFormatter *format = [NSDateFormatter new];
     format.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"]; format.dateFormat = @"yyyy-MM-dd-HHmm";

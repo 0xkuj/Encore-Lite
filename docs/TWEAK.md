@@ -215,7 +215,16 @@ An Apple Watch app inside an app is left alone by both.
 
 ## Apps from decrypt.day (0.4.0)
 
-With the switch in the control app on and the version spoof off, the App Store's GET buttons read `GET*` and open the control app, which
+iOS 16's kernel cannot open the encryption of apps that need iOS 26 or 27 (`fairplayOpen` fails with -42028, also when the app is caught at its
+start as TrollDecryptJB does). They have to come decrypted. The control app has three choices, kept in `/private/var/tmp/encore-decryptday.on`
+([DecryptDayMode.h](../tweak/DecryptDayMode.h)):
+
+- **Off**: everything comes from the App Store, which sees iOS 18.7.
+- **iOS 26 and 27 apps only**: the App Store's pages see iOS 27, and apps whose current version needs iOS 26 or later read `GET*`. Apple is still
+  asked as iOS 18.7 for all others. What an app needs comes from Apple's search service; until it has answered the button is the App Store's.
+- **All apps**: every button reads `GET*`.
+
+The App Store's `GET*` buttons open the control app, which
 downloads the app from decrypt.day and installs it with iOS's own installer (`tweak/app/Install.m`). It passes the App Store id and name on,
 so the App Store shows OPEN by itself. Such an app is not encrypted, and its signatures do not fit the decrypted code. The control app
 therefore leaves a mark in `/private/var/tmp/encore-decrypted`, named after the bundle identifier; encore-patch signs the marked app again,
@@ -223,6 +232,25 @@ adapts it if it needs iOS 17 or 18, and removes the mark. Until then EncoreLaunc
 
 EncoreStore also corrects buttons with both switches off: an app installed without App Store metadata has a download button there, though it
 is on the phone. It is recognized by its bundle identifier, whose current App Store name comes from Apple's lookup service.
+
+## Exporting an IPA
+
+"Export Patched IPA" in the control app, or `encore-patch export <bundle id>`, makes an IPA that runs without the package, and the control app opens the
+share sheet with it. It works from an app that is patched already or not yet; the installed app stays as it is. The file is in
+`/private/var/tmp/encore-exports` and is removed after sharing, or after a day.
+
+- What is still encrypted is decrypted. `EncoreApps16`, the libraries it needs and `EncoreUIKit16` are in `Frameworks/e`, a real folder.
+- `MinimumOSVersion` becomes the iOS 16 version it was exported on, because an older one may lack more. What it was is in `EncoreMinimumOSVersion`.
+- Extensions of kinds iOS 16 does not know, the Apple Watch app and the App Store's signatures are left out.
+- It is signed ad hoc with the app's own entitlements, without those for jailbreaks. TrollStore or a signing tool signs it again.
+
+Without a jailbreak no function can be hooked. The Swift runtime has a place for a replacement of the function that reads type names
+(`enc_set_override` in [compat.c](../shims/runtime/compat.c)), and the calls that parameter packs need lead to `EncoreApps16` by the app's imports
+(`encore_redirect_runtime`). Some smaller repairs still need hooks: field names that were left out of reflection, some SVG symbols, and hiding the jailbreak.
+Nor does an exported app get what works outside of it: `EncoreCellular` and the higher memory limit of widgets.
+
+This was tested on the iPhone X with the package's files taken away and `/private/var/tmp/encore-no-hooks` in place. It has not run on a phone without a
+jailbreak, nor with TrollStore or a certificate.
 
 ## Point releases
 

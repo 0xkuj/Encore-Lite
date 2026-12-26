@@ -1,12 +1,13 @@
 // A SwiftUI root can feed layout requests back into the same Core Animation
 // commit hundreds of times. Let UIKit make progress, then carry outstanding
-// requests to the next frame. Only defer repeated passes at a stable size.
+// requests to the next frame. Allow extra passes for size changes, but an
+// alternating pair of proposed sizes must not restart the budget indefinitely.
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
 @interface EncoreHostPasses : NSObject {
 @public
-    NSUInteger passes;
+    NSUInteger passes, total;
     CGSize size;
     BOOL pending;
     Class wrapper;
@@ -16,6 +17,9 @@
 @implementation EncoreHostPasses
 @end
 
+// Keep the existing four passes at each stable size. Allow two more
+// full sets for remeasurement before yielding to the main queue.
+enum { stableLimit = 4, frameLimit = 3 * stableLimit };
 static char passesKey, classKey, sceneKey;
 
 // A second full-window host can inherit the concrete root's methods.
@@ -48,24 +52,32 @@ static void wrapHostMethod(Class cls, SEL selector, BOOL isLayout) {
         if (state && state->wrapper == cls) {
             CGSize size = view.bounds.size;
             if (isLayout) {
-                if (!state->passes) {
+                if (!state->total) {
                     __weak UIView *host = view;
                     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 16 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
                         BOOL pending = state->pending;
                         state->pending = NO;
+                        state->total = 0;
                         state->passes = 0;
                         if (pending) [host setNeedsLayout];
                     });
+                }
+                if (state->total >= frameLimit) {
+                    state->pending = YES;
+                    return;
                 }
                 if (!CGSizeEqualToSize(size, state->size)) {
                     state->size = size;
                     state->passes = 0;
                 }
-                if (++state->passes > 4) {
+                if (state->passes >= stableLimit) {
                     state->pending = YES;
                     return;
                 }
-            } else if (state->passes >= 4 && CGSizeEqualToSize(size, state->size)) {
+                state->passes++;
+                state->total++;
+            } else if (state->total >= frameLimit ||
+                       (state->passes >= stableLimit && CGSizeEqualToSize(size, state->size))) {
                 state->pending = YES;
                 return;
             }

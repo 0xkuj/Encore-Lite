@@ -11,11 +11,12 @@ static void installEventKit(id (^usage)(NSString *)) {
         NSUInteger type = i == 2 ? 1 : 0;       // EKEntityTypeEvent, EKEntityTypeReminder
         BOOL writeOnly = i == 1;
         add("EKEventStore", names[i], ^(id store, void (^done)(BOOL, NSError *)) {
+            if (!done) return;
             // Never turn a write-only request into full read/write access.
             id purpose = writeOnly ? nil : usage(type ? @"NSRemindersUsageDescription" : @"NSCalendarsUsageDescription");
             if (![purpose isKindOfClass:NSString.class] ||
                 ![purpose stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length) {
-                if (done) dispatch_async(dispatch_get_main_queue(), ^{ done(NO, nil); });
+                dispatch_async(dispatch_get_main_queue(), ^{ done(NO, nil); });
                 return;
             }
             ((void (*)(id, SEL, NSUInteger, id))objc_msgSend)(store, sel_registerName("requestAccessToEntityType:completion:"),

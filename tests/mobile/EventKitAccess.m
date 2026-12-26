@@ -31,6 +31,8 @@ static void check(NSString *name, NSDictionary *keys, NSInteger expected) {
         assert(granted == (expected >= 0) && !error);
         count++;
     };
+    ((void (*)(id, SEL, id))objc_msgSend)(store, NSSelectorFromString(name), nil);
+    assert(!store.calls);
     ((void (*)(id, SEL, id))objc_msgSend)(store, NSSelectorFromString(name), done);
     if (expected < 0) {
         assert(!store.calls && !count);

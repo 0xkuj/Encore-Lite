@@ -100,24 +100,17 @@ private protocol SectionSource {
 
 func isSectionResult(_ type: Any.Type) -> Bool { type is any SectionSource.Type }
 
-#if !ENCORE_VIEWS17
 extension Section: SectionSource where Parent: View, Content: View, Footer: View {
     fileprivate var sectionFields: Fields? {
         (header, isExpanded?.wrappedValue == false ? EmptyView() as any View : content, footer)
     }
 }
-#endif
 extension SwiftUI.Section: SectionSource where Parent: View, Content: View, Footer: View {
     fileprivate var sectionFields: Fields? {
         let mirror = Mirror(reflecting: self)
         guard let header = mirror.descendant("header") as? Parent,
               let content = mirror.descendant("content") as? Content,
               let footer = mirror.descendant("footer") as? Footer else { return nil }
-        #if ENCORE_VIEWS17
-        if let expanded = mirror.descendant("isExpanded") as? Binding<Bool>, !expanded.wrappedValue {
-            return (header, EmptyView(), footer)
-        }
-        #endif
         return (header, content, footer)
     }
 }

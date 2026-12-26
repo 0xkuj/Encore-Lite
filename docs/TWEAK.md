@@ -21,35 +21,6 @@ The full iOS 16 package asks Sileo for `firmware (>= 16.0)`. The [pre-install sc
 before unpacking and only accepts Darwin 22 (iOS 16). This lets an iOS 16 device with a higher reported firmware version
 reach the check. On iOS 17 or later Sileo may now download the package, but installation will still fail.
 
-## iOS 17 and later
-
-Choose **Encore Lite UIKit (iOS 17+)** (`dev.px86.encore-lite.uikit`) on a newer host. This separate experimental
-package needs a compatible jailbreak and ElleKit. It supports already installed apps that can reach UIKit. Reopen an app
-after installing or removing the package. The package has no launch daemons, restart scripts or App Store integration.
-
-The plug-in checks the process path, main application type and bundle identifier. It skips Apple apps and extensions.
-It runs when the minimum OS or the iPhoneOS SDK in the app's Info.plist has a higher major version than the host.
-Existing UIKit methods, including inherited ones, take precedence. The shared iOS 16 fallbacks cover input, scrolling,
-feedback, lists and controls. On iOS 17 the plug-in also supplies tab bar visibility methods. On older UIKit versions,
-glass button factories use standard capsule styles and batch tab updates apply immediately.
-
-This does not satisfy a higher deployment target, supply missing Swift imports at launch, or adapt encrypted apps.
-The iOS 16 patcher, SwiftUI runtime and hooks into system services remain exclusive to the full iOS 16 package.
-Neither package has been verified on an iOS 17 device.
-
-Build the three Sileo variants with `python3 tweak/build.py --uikit`. The output is in `build/tweak/`.
-Run `python3 tweak/tests/firmware.py` to check both package templates and `python3 scripts/build_uikit.py` to
-test process selection and method registration.
-
-For developers rebuilding an app, two optional builds are independent of the Sileo plug-in.
-
-- `python3 scripts/build_views17.py` builds a static arm64 library and Swift module in `build/views17/`.
-  Add this directory to Swift's import paths, link `libEncoreViews17.a` and import `EncoreViews17`.
-  [The example](../tests/mobile/Views17Client.swift) uses the system's Section and the backported row collections,
-  container values and scroll callbacks. Run `python3 scripts/test_settings.py` for rendering tests on macOS.
-- `python3 scripts/build_synchronization.py --ios17` builds the iOS 17 Synchronization backport and link tests in
-  `build/synchronization17/`. The test clients target iOS 18. The package does not install a system-wide Swift library.
-
 ## What happens on iOS 16
 
 1. `EncoreInstaller` ([source](../tweak/installer/EncoreInstaller.m)) lets the App Store deliver, and the installer accept, apps

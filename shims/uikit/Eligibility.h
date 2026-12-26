@@ -18,13 +18,3 @@ static bool encore_app_identifier(const char *identifier, const char *type) {
 static inline bool encore_eligible(uint32_t host, const char *identifier, const char *type, const char *minimum) {
     return (host >> 16) == 16 && encore_app_identifier(identifier, type) && encore_target_version(minimum) > host;
 }
-
-// iOS 17 and later. Apps built with a newer SDK can call newer selectors even when they deploy to this OS.
-static inline bool encore_modern_eligible(int os, const char *identifier, const char *type,
-                                          const char *minimum, const char *sdk) {
-    if (os < 17 || !encore_app_identifier(identifier, type)) return false;
-    const unsigned target = encore_target_version(minimum) >> 16;
-    if (!target) return false;
-    return target > (unsigned)os ||
-           (sdk && !strncmp(sdk, "iphoneos", 8) && (encore_target_version(sdk + 8) >> 16) > (unsigned)os);
-}

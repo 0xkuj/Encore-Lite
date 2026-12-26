@@ -9,9 +9,7 @@ public struct ScrollGeometry: Equatable, CustomDebugStringConvertible {
     private var insets: EdgeInsets
     public var containerSize: CGSize
     public var contentInsets: EdgeInsets {
-        #if !ENCORE_VIEWS17
         @_silgen_name("$s7SwiftUI14ScrollGeometryV13contentInsetsAA04EdgeF0Vvg")
-        #endif
         get { insets }
         set { insets = newValue }
     }
@@ -46,9 +44,7 @@ public struct ScrollGeometry: Equatable, CustomDebugStringConvertible {
     }
     case idle, tracking, interacting, decelerating, animating
     public var isScrolling: Bool {
-        #if !ENCORE_VIEWS17
         @_silgen_name("$s7SwiftUI11ScrollPhaseO11isScrollingSbvg")
-        #endif
         get { self != .idle }
     }
     public static func ==(lhs: Self, rhs: Self) -> Bool {
@@ -276,22 +272,3 @@ struct GeometryProbe<Value: Equatable>: UIViewRepresentable {
     if let layer = scroll.layer.presentation(), layer.bounds.origin != scroll.bounds.origin { return .animating }
     return .idle
 }
-
-#if ENCORE_VIEWS17
-// The library for iOS 16 has these in Subview.swift, under Apple's names.
-extension View {
-    public func encoreScrollGeometry<Value: Equatable>(for type: Value.Type,
-            of transform: @escaping (ScrollGeometry) -> Value, action: @escaping (Value, Value) -> Void) -> some View {
-        background(GeometryProbe(transform: { transform(ScrollGeometry($0)) },
-                                 action: { old, new, _ in action(old, new) }, deliverInitial: true).allowsHitTesting(false))
-    }
-    public func encoreScrollPhase(_ action: @escaping (ScrollPhase, ScrollPhase) -> Void) -> some View {
-        background(GeometryProbe(transform: phase, action: { old, new, _ in action(old, new) }).allowsHitTesting(false))
-    }
-    public func encoreScrollContext(_ action: @escaping (ScrollPhase, ScrollPhase, ScrollPhaseChangeContext) -> Void) -> some View {
-        background(GeometryProbe(transform: phase, action: { old, new, scroll in
-            action(old, new, ScrollPhaseChangeContext(geometry: ScrollGeometry(scroll)))
-        }).allowsHitTesting(false))
-    }
-}
-#endif

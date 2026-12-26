@@ -6,9 +6,6 @@
 #include "Eligibility.h"
 #include "Controls.h"
 #include "../common/RequiredVersion.h"
-#ifdef ENCORE_UIKIT17
-#include "ModernControls.h"
-#endif
 
 _Bool encore_scroll_animating(id object, SEL selector) {
     UIScrollView *view = object;
@@ -62,12 +59,7 @@ static void activate(void) {
         const char *identifier = bundle.bundleIdentifier.UTF8String;
         const char *type = stringValue(bundle.infoDictionary[@"CFBundlePackageType"]);
         const char *minimum = stringValue(encoreRequiredVersion(bundle.infoDictionary));
-#ifdef ENCORE_UIKIT17
-        if (!encore_modern_eligible((int)(host >> 16), identifier, type, minimum, stringValue(bundle.infoDictionary[@"DTSDKName"]))) return;
-        install_modern_controls();
-#else
         if (!encore_eligible(host, identifier, type, minimum)) return;
-#endif
         install_ui_traits();
         install_controls();
         add_missing(objc_getMetaClass("UIView"),

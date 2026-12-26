@@ -289,6 +289,10 @@ static NSURL *exportLogs(void) {
     Zip *zip = [Zip new]; NSArray *apps = appList(); struct utsname machine; uname(&machine);
     NSMutableString *summary = [NSMutableString stringWithFormat:@"Encore Lite %@\nDate: %@\nModel: %s\niOS: %@\nApp Store compatibility: %@\ndecrypt.day downloads: %@\nAutomatic updates: %@\nJailbreak: %@\n",
         packageVersion(), NSDate.date, machine.machine, UIDevice.currentDevice.systemVersion, reportsNewer() ? @"on" : @"off", decryptDayOn() ? @"on" : @"off", updatesByItself() ? @"on" : @"off", jailbreakName()];
+    NSDictionary *active = workingNow();
+    NSDate *started = active[@"stepStarted"];
+    if (active && [started isKindOfClass:NSDate.class])
+        [summary appendFormat:@"Current stage: %@ (%.0f s)\n", active[@"step"], MAX(0.0, -started.timeIntervalSinceNow)];
     void (^add)(NSString *, NSString *) = ^(NSString *path, NSString *folder) {
         NSError *error; NSData *data = [NSData dataWithContentsOfFile:path options:0 error:&error];
         [summary appendFormat:@"%@: %@\n", path.lastPathComponent, data ? @"found" : error.localizedDescription];
@@ -904,6 +908,10 @@ static NSString *const kClear = @"logs";    // a request without an app
     if ([_working[@"id"] isEqual:identifier]) {
         NSString *step = text(_working[@"step"]);
         if ([step isEqual:@"Updating"]) return EL(@"step.updating");
+        if ([step isEqual:@"Preparing"]) return EL(@"step.preparing");
+        if ([step isEqual:@"Checking"]) return EL(@"step.checking");
+        if ([step isEqual:@"Signing"]) return EL(@"step.signing");
+        if ([step isEqual:@"Installing"]) return EL(@"step.installing");
         if ([step isEqual:@"Patching"]) return EL(@"step.patching");
         if ([step isEqual:@"Decrypting"]) return EL(@"step.decrypting");
         if ([step isEqual:@"Restoring"]) return EL(@"step.restoring");

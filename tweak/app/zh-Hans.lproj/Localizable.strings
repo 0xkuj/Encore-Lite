@@ -50,6 +50,10 @@
 "status.unsupported" = "需要 iOS %@，无法运行";
 "status.unreadable" = "无法读取";
 "step.updating" = "正在更新补丁…";
+"step.preparing" = "正在准备…";
+"step.checking" = "正在检查兼容性…";
+"step.signing" = "正在签名…";
+"step.installing" = "正在应用更改…";
 "step.patching" = "正在打补丁…";
 "step.decrypting" = "正在解密…";
 "step.restoring" = "正在恢复原版…";

@@ -74,14 +74,53 @@ static void add(const char *className, const char *selector, id block, const cha
 }
 
 static void installWebKit(void) {
-    add("WKWebsiteDataStore", "dataStoreForIdentifier:", ^id(id cls, id identifier) {
-        return ((id (*)(id, SEL))objc_msgSend)(cls, sel_registerName("defaultDataStore"));
+    Class store = objc_getClass("WKWebsiteDataStore");
+    if (!store || class_getClassMethod(store, sel_registerName("dataStoreForIdentifier:"))) return;
+
+    // iOS 16 cannot persist independent profiles. Keep one ephemeral store per
+    // identifier for this launch, never sharing or clearing the default store.
+    static NSMutableDictionary<NSUUID *, id> *stores;
+    static char identifierKey;
+    add("WKWebsiteDataStore", "dataStoreForIdentifier:", ^id(id cls, NSUUID *identifier) {
+        @synchronized (cls) {
+            id profile = identifier ? stores[identifier] : nil;
+            if (!profile) {
+                profile = ((id (*)(id, SEL))objc_msgSend)(cls, sel_registerName("nonPersistentDataStore"));
+                if (identifier && profile) {
+                    objc_setAssociatedObject(profile, &identifierKey, identifier, OBJC_ASSOCIATION_COPY_NONATOMIC);
+                    if (!stores) stores = [NSMutableDictionary dictionary];
+                    stores[identifier] = profile;
+                }
+            }
+            return profile;
+        }
     }, "@@:@", YES);
+    add("WKWebsiteDataStore", "identifier", ^id(id self) {
+        return objc_getAssociatedObject(self, &identifierKey);
+    }, "@@:", NO);
     add("WKWebsiteDataStore", "fetchAllDataStoreIdentifiers:", ^(id cls, void (^done)(NSArray *)) {
-        dispatch_async(dispatch_get_main_queue(), ^{ done(@[]); });
+        if (!done) return;
+        NSArray *identifiers;
+        @synchronized (cls) { identifiers = stores.allKeys ?: @[]; }
+        dispatch_async(dispatch_get_main_queue(), ^{ done(identifiers); });
     }, "v@:@?", YES);
-    add("WKWebsiteDataStore", "removeDataStoreForIdentifier:completionHandler:", ^(id cls, id identifier, void (^done)(NSError *)) {
-        dispatch_async(dispatch_get_main_queue(), ^{ done(nil); });
+    add("WKWebsiteDataStore", "removeDataStoreForIdentifier:completionHandler:", ^(id cls, NSUUID *identifier, void (^done)(NSError *)) {
+        id profile;
+        @synchronized (cls) {
+            profile = identifier ? stores[identifier] : nil;
+            if (profile) [stores removeObjectForKey:identifier];
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!profile) {
+                if (done) done(nil);
+                return;
+            }
+            id types = ((id (*)(id, SEL))objc_msgSend)(cls, sel_registerName("allWebsiteDataTypes"));
+            ((void (*)(id, SEL, id, id, id))objc_msgSend)(profile,
+                sel_registerName("removeDataOfTypes:modifiedSince:completionHandler:"), types, NSDate.distantPast, ^{
+                    if (done) done(nil);
+                });
+        });
     }, "v@:@@?", YES);
 }
 

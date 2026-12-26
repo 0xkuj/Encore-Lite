@@ -240,6 +240,22 @@ uint64_t encore_header_room(const Bytes &d) {
     return first;
 }
 
+Bytes encore_redirect_runtime(Bytes d, bool own) {
+    static const std::map<std::string, std::string> names = {{"_swift_getGenericMetadata", "_$encoreGenericMetadata"}, {"_swift_getWitnessTable", "_$encoreWitnessTable"}};
+    ImportTable table;
+    try { table = encore_parse_imports(d); } catch (const std::runtime_error &) { return d; }           // it imports nothing
+    uint32_t ordinal = 0;                                                               // 0: the image itself
+    for (size_t i = 0; i < table.libraries.size(); i++) if (ends(table.libraries[i], "/EncoreApps16.dylib")) ordinal = (uint32_t)i + 1;
+    if (!own && !ordinal) return d;
+    for (auto &e : table.entries) {
+        auto it = names.find(e.name);
+        if (it == names.end() || e.format < 1 || e.format > 3 || e.library != "/usr/lib/swift/libswiftCore.dylib") continue;
+        memset(d.data() + e.nameOffset, 0, e.name.size()); memcpy(d.data() + e.nameOffset, it->second.data(), it->second.size());
+        setOrdinal(d, e, own ? 0 : ordinal);
+    }
+    return d;
+}
+
 bool encore_is_encrypted(const Bytes &d) {
     bool yes = false;
     eachCommand(d, [&](uint32_t cmd, uint32_t, uint64_t at) { if (cmd == 0x21 || cmd == 0x2C) yes = load<uint32_t>(d, at + 16) != 0; });

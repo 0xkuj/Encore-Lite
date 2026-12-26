@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tweak/tests'))
 from embed_macho import LIBRARIES, PROVIDED, commands  # noqa: E402
 from parity_macho import COMPAT_LIB, DATA, TOOL, findings  # noqa: E402
+import macho  # noqa: E402
 import rewrite_app as ra  # noqa: E402
 
 APPS = ['com.todoist.ios', 'com.anthropic.claude', 'com.getdropbox.Dropbox', 'org.linuxdo.community']
@@ -59,6 +60,12 @@ def check(ipa, app_name, minimums):
                 if isinstance(c, bytes) and struct.unpack_from('<I', c)[0] == 0x2C and struct.unpack_from('<I', c, 16)[0]:
                     bad.append(n + ': encrypted')
             kind = struct.unpack_from('<I', data, 12)[0]
+            if n == 'Frameworks/e/EncoreApps16.dylib' or any(not isinstance(c, bytes) and c[2].endswith('/EncoreApps16.dylib') for c in raw):
+                try:
+                    hooked = {e['name'] for e in macho.parse_imports(data)['entries']} & {'_swift_getGenericMetadata', '_swift_getWitnessTable'}
+                except ValueError as e:
+                    hooked = {str(e)} if n.startswith('Frameworks/e/') else set()
+                bad += ['%s: calls %s, which has to be hooked' % (n, h) for h in hooked]
             if kind == 2 and not infos[top + n].external_attr >> 16 & 0o111:
                 bad.append(n + ': cannot be run')
             for c in raw:

@@ -24,6 +24,7 @@
 #include "swift/Runtime/Metadata.h"
 #include <dlfcn.h>
 #include <mach-o/getsect.h>
+#include <mach-o/loader.h>
 #include <mach/mach.h>
 #include <pthread.h>
 #include <sched.h>
@@ -194,6 +195,29 @@ public:
   }
 };
 
+// Whether there are instructions on this page of an image. Unknown counts as yes.
+bool holdsCode(vm_address_t page) {
+  Dl_info image;
+  if (!dladdr((const void *)page, &image) || !image.dli_fbase) return true;
+  auto *header = (const mach_header_64 *)image.dli_fbase;
+  auto *command = (const load_command *)(header + 1);
+  intptr_t slide = 0;
+  for (int pass = 0; pass < 2; pass++) {
+    auto *at = command;
+    for (uint32_t i = 0; i < header->ncmds; i++, at = (const load_command *)((const char *)at + at->cmdsize)) {
+      if (at->cmd != LC_SEGMENT_64) continue;
+      auto *segment = (const segment_command_64 *)at;
+      if (!pass) { if (!strcmp(segment->segname, SEG_TEXT)) slide = (intptr_t)header - (intptr_t)segment->vmaddr; continue; }
+      auto *section = (const section_64 *)(segment + 1);
+      for (uint32_t k = 0; k < segment->nsects; k++) {
+        vm_address_t start = (vm_address_t)section[k].addr + slide;
+        if (section[k].flags & (S_ATTR_PURE_INSTRUCTIONS | S_ATTR_SOME_INSTRUCTIONS) && start < page + vm_page_size && start + section[k].size > page) return true;
+      }
+    }
+  }
+  return false;
+}
+
 // Write over read-only image memory, often on a __TEXT page that also holds code. Call with pageLock held.
 // The page is changed in place. Mapping another one over it is refused on A12 and later, where signed code may not be replaced,
 // and the kernel takes every permission from the page when it refuses: Claude crashed that way on an M1 iPad, and the retry that
@@ -214,6 +238,8 @@ void writeImage(const void *where, const void *bytes, size_t length) {
                      &object) != KERN_SUCCESS)
       __builtin_trap();
     auto protect = protectPage;
+    // Without a jailbreak a changed page must not be executable: iOS ends the app when it is used. Descriptions of types need no more than reading.
+    if (!encoreHookFunction() && info.protection & VM_PROT_EXECUTE && !holdsCode(page)) info.protection = VM_PROT_READ;
     kern_return_t opened = KERN_FAILURE, closed = KERN_SUCCESS;
     for (int attempt = 0; attempt < 64 && opened != KERN_SUCCESS; attempt++) {      // a failure leaves the page as it was
       if (attempt) usleep(1000);
@@ -565,12 +591,32 @@ void *followTailBranches(void *fn) {
 }
 
 __attribute__((constructor)) void installGenericMetadataHook() {
+  if (originalGetGenericMetadata) return;
   void *core = dlopen("/usr/lib/swift/libswiftCore.dylib", RTLD_LAZY | RTLD_NOLOAD);
   void *target = core ? followTailBranches(dlsym(core, "swift_getGenericMetadata")) : nullptr;
   auto hook = encoreHookFunction();
+  if (!hook) originalGetGenericMetadata = reinterpret_cast<GetGenericMetadataFn>(target);
   if (target && hook)
     hook(target, (void *)hookedGetGenericMetadata, (void **)&originalGetGenericMetadata);
   void *tables = core ? followTailBranches(dlsym(core, "swift_getWitnessTable")) : nullptr;
+  if (!hook) originalGetWitnessTable = reinterpret_cast<decltype(originalGetWitnessTable)>(tables);
   if (tables && hook) hook(tables, (void *)hookedGetWitnessTable, (void **)&originalGetWitnessTable);
 }
 } // namespace
+
+// An exported app has to run without hooks. Only programs that have such types themselves ask for them this way, the app's and this library, so
+// it is enough that their imports lead here (encore_redirect_runtime in tweak/patcher/rewrite.cpp).
+extern "C" __attribute__((visibility("default"))) SWIFT_CC(swift) MetadataResponse
+encoreGenericMetadata(MetadataRequest request, const void *const *arguments, const TypeContextDescriptor *description) __asm__("_$encoreGenericMetadata");
+extern "C" SWIFT_CC(swift) MetadataResponse
+encoreGenericMetadata(MetadataRequest request, const void *const *arguments, const TypeContextDescriptor *description) {
+  if (!originalGetGenericMetadata) installGenericMetadataHook();     // another library's initializer came first
+  return hookedGetGenericMetadata(request, arguments, description);
+}
+extern "C" __attribute__((visibility("default"))) const WitnessTable *
+encoreWitnessTable(const ProtocolConformanceDescriptor *conformance, const Metadata *type, const void *const *arguments) __asm__("_$encoreWitnessTable");
+extern "C" const WitnessTable *
+encoreWitnessTable(const ProtocolConformanceDescriptor *conformance, const Metadata *type, const void *const *arguments) {
+  if (!originalGetWitnessTable) installGenericMetadataHook();
+  return hookedGetWitnessTable(conformance, type, arguments);
+}

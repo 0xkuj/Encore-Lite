@@ -1050,7 +1050,9 @@ static void makeStandalone(NSString *copy, NSString *executable, bool again, con
     std::set<std::string> seen;
     for (auto &c : changes) @autoreleasepool {
         seen.insert(c.path.UTF8String);
-        if (c.signing.entitlements) c.signing = plainSigning(c.signing, encore_is_executable(contentOf(c)));
+        if (!c.signing.entitlements) continue;
+        c.data = encore_redirect_runtime(contentOf(c), false);
+        c.signing = plainSigning(c.signing, encore_is_executable(c.data)); keep(c, copy);
     }
     for (NSString *rel in filesBelow(copy)) @autoreleasepool {  // nothing the App Store signed opens elsewhere
         NSString *path = [copy stringByAppendingPathComponent:rel];
@@ -1065,7 +1067,10 @@ static void makeStandalone(NSString *copy, NSString *executable, bool again, con
     libraries.insert(kCompatName.UTF8String);
     std::set<std::string> done;
     while (done.size() < libraries.size()) for (auto &name : std::set<std::string>(libraries)) if (done.insert(name).second) @autoreleasepool {
+        const bool compat = name == kCompatName.UTF8String;
         Bytes image = encore_move_libraries(readFile(library(name)), beside, libraries);
+        if (compat && encore_has_classic_fixups(image)) image = encore_chain_fixups(std::move(image));       // its imports can be changed then
+        image = encore_redirect_runtime(std::move(image), compat);
         changes.push_back({[kEmbeddedShort stringByAppendingPathComponent:@(fileName(name).c_str())], std::move(image), plainSigning({}, false)}); keep(changes.back(), copy);
     }
     changes.push_back({[kEmbeddedShort stringByAppendingPathComponent:@"EncoreUIKit16.dylib"], readFile(uikit), plainSigning({}, false)}); keep(changes.back(), copy);

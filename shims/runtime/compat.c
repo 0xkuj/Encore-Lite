@@ -9,6 +9,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <mach-o/dyld.h>
+#include <mach-o/getsect.h>
 #include <os/log.h>
 #include <execinfo.h>
 #include "../common/ElleKit.h"
@@ -585,11 +586,44 @@ static const void *enc_child_metadata(const void *type, intptr_t index, const ch
     return result;
 }
 
+// The same without a function hook: in an exported app on a phone without a jailbreak, or with tweak injection off. swift_getTypeByMangledName has a
+// place for a replacement, meant for programs that bring a newer version of it (stdlib/public/CompatibilityOverride). It asks the program
+// for one the first time and keeps the answer in a variable of its own. SwiftUI makes that first call before this library is loaded, so the variable
+// is set here. It is ordinary data, found by the instructions that read it: adrp and ldr, then cbz on what was loaded.
+static enc_type_lookup enc_override_type_by_name(size_t request, const char *name, size_t len, const void *const *args, const void *substitution,
+                                                 const void *witnesses, enc_fn_type_by_name original) {
+    g_enc_orig_type_by_name = original;
+    return enc_hook_type_by_name(request, name, len, args, substitution, witnesses);
+}
+static int enc_set_override(const uint32_t *code) {
+    const void *(*lookup)(const char *, size_t, const void *, const void *const *) = (const void *(*)(const char *, size_t, const void *, const void *const *))old_sym("swift_getTypeByMangledNameInContext");
+    Dl_info own;
+    if (!code || !lookup || !dladdr(code, &own) || !own.dli_fbase) return 0;
+    lookup("Si", 2, NULL, NULL);            // the first call, if there was none: it would overwrite what is set here
+    for (int i = 0; i < 48; i++) {
+        const uint32_t adrp = code[i], ldr = code[i + 1], cbz = code[i + 2], base = adrp & 31, value = ldr & 31;
+        if ((adrp & 0x9f000000) != 0x90000000 || (ldr & 0xffc00000) != 0xf9400000 || (ldr >> 5 & 31) != base || (cbz & 0xff00001f) != (0xb4000000 | value)) continue;
+        int64_t pages = (int64_t)((uint64_t)(adrp >> 5 & 0x7ffff) << 2 | (adrp >> 29 & 3)) << 43 >> 43;
+        void **slot = (void **)(((uintptr_t)(code + i) & ~(uintptr_t)4095) + (uintptr_t)(pages * 4096) + (ldr >> 10 & 0xfff) * 8);
+        int ours = 0;
+        for (int k = 0; k < 2; k++) {
+            unsigned long size = 0;
+            const uint8_t *data = getsegmentdata((const struct mach_header_64 *)own.dli_fbase, k ? "__DATA_DIRTY" : "__DATA", &size);
+            ours |= data && (uint8_t *)slot >= data && (uint8_t *)slot + sizeof *slot <= data + size;
+        }
+        if (!ours || *slot) return 0;
+        __atomic_store_n(slot, (void *)enc_override_type_by_name, __ATOMIC_RELEASE);
+        return 1;
+    }
+    return 0;
+}
+
 __attribute__((constructor))
 static void encore_hook_mangled_names(void) {
     EncoreHookFunction hook = encoreHookFunction();
     void *target = old_sym("swift_getTypeByMangledName");
     if (hook && target) hook(target, (void *)enc_hook_type_by_name, (void **)&g_enc_orig_type_by_name);
+    else if (!enc_set_override(target)) os_log_error(OS_LOG_DEFAULT, "encore: newer type names cannot be read here");
     void *child = enc_follow_branch(old_sym("swift_reflectionMirror_recursiveChildMetadata"));
     if (hook && child) hook(child, (void *)enc_child_metadata, (void **)&enc_orig_child_metadata);
     void *existential = old_sym("swift_getExistentialTypeMetadata");

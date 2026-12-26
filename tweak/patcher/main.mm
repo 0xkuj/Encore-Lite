@@ -25,6 +25,8 @@
 #include <copyfile.h>
 #include <dlfcn.h>
 #include <fcntl.h>
+#include <objc/message.h>
+#include <objc/runtime.h>
 #include <signal.h>
 #include <spawn.h>
 #include <sys/file.h>

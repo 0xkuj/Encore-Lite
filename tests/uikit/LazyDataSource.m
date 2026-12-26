@@ -3,12 +3,14 @@
 #import <UIKit/UIKit.h>
 #include <objc/message.h>
 
-static int made, reloads;
+static int made, reloads, nestedReloads;
+static void (^onSet)(UICollectionView *);
 
 // Newer systems leave the layout alone here. Put iOS 16's order back, before the fix is installed.
 static void (*set)(id, SEL, id);
 static void setAndInvalidate(UICollectionView *self, SEL s, id source) {
     set(self, s, source);
+    if (onSet) onSet(self);
     ((void (*)(id, SEL))objc_msgSend)(self, sel_registerName("_invalidateLayoutForReload"));
 }
 static void invalidateAsBefore(UICollectionView *self, SEL s) {
@@ -55,5 +57,28 @@ int main(void) { @autoreleasepool {
     [screen.view layoutIfNeeded];
     if (m && reloads == before) return puts("the layout was never told"), 1;
     if ([screen.view numberOfItemsInSection:0] != 3 || made != 1) return puts("the items are missing"), 1;
+    // Setting a first source can also build another list before the outer setter returns.
+    Screen *outer = [Screen new], *inner = [Screen new];
+    Layout *outerLayout = [Layout new], *innerLayout = [Layout new];
+    outer.view = [[UICollectionView alloc] initWithFrame:screen.view.frame collectionViewLayout:outerLayout];
+    inner.view = [[UICollectionView alloc] initWithFrame:screen.view.frame collectionViewLayout:innerLayout];
+    __weak Screen *weakOuter = outer, *weakInner = inner;
+    outerLayout.ask = ^{ reloads++; (void)[weakOuter source]; };
+    innerLayout.ask = ^{ nestedReloads++; (void)[weakInner source]; };
+    onSet = ^(UICollectionView *view) {
+        if (view == weakOuter.view) (void)[weakInner source];
+        if (view == weakInner.view && m) {
+            // A reload for an outer list can arrive while the inner setter is active.
+            ((void (*)(id, SEL))objc_msgSend)(weakOuter.view, method_getName(m));
+        }
+    };
+    const int prior = reloads;
+    (void)[outer source];
+    onSet = nil;
+    if (made != 3 || nestedReloads || reloads != prior) return puts("reentrant layout during setup"), 1;
+    [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+    if (m && (!nestedReloads || reloads == prior)) return puts("lost a deferred reload"), 1;
+    if (made != 3 || inner.view.dataSource != inner.lazySource || outer.view.dataSource != outer.lazySource)
+        return puts("wrong nested sources"), 1;
     puts("Lazy data source passed"); return 0;
 } }

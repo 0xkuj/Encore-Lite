@@ -13,8 +13,19 @@
 static void (*originalSet)(UICollectionView *, SEL, id);
 static void (*originalInvalidate)(UICollectionView *, SEL);
 static SEL invalidate;
-static __unsafe_unretained UICollectionView *starting;          // main thread only
-static BOOL waited;
+// A setter may initialize a second collection. Keep one pending reload per
+// active view, including reloads for an outer view during the nested setter.
+typedef struct Setup {
+    __unsafe_unretained UICollectionView *view;
+    struct Setup *previous;
+    BOOL waited;
+} Setup;
+static Setup *starting;                                        // main thread only
+static Setup *setupFor(UICollectionView *view) {
+    for (Setup *item = starting; item; item = item->previous)
+        if (item->view == view) return item;
+    return NULL;
+}
 
 static BOOL layoutIsTheApps(UICollectionView *view) {
     UICollectionViewLayout *layout = view.collectionViewLayout;
@@ -31,14 +42,16 @@ static BOOL layoutIsTheApps(UICollectionView *view) {
 }
 
 static void invalidateForReload(UICollectionView *self, SEL s) {
-    if (pthread_main_np() && self == starting) { waited = YES; return; }
+    Setup *item = pthread_main_np() ? setupFor(self) : NULL;
+    if (item) { item->waited = YES; return; }
     originalInvalidate(self, s);
 }
 static void setDataSource(UICollectionView *self, SEL s, id source) {
-    if (!pthread_main_np() || !source || starting || self.dataSource || self.window || !layoutIsTheApps(self)) { originalSet(self, s, source); return; }
-    starting = self; waited = NO;
-    @try { originalSet(self, s, source); } @finally { starting = nil; }
-    if (!waited) return;
+    if (!pthread_main_np() || !source || setupFor(self) || self.dataSource || self.window || !layoutIsTheApps(self)) { originalSet(self, s, source); return; }
+    Setup item = {self, starting, NO};
+    starting = &item;
+    @try { originalSet(self, s, source); } @finally { starting = item.previous; }
+    if (!item.waited) return;
     __weak UICollectionView *view = self;
     dispatch_async(dispatch_get_main_queue(), ^{ UICollectionView *still = view; if (still.dataSource) originalInvalidate(still, invalidate); });
 }

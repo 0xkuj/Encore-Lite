@@ -5,7 +5,7 @@
 // the App Store and TestFlight for their local compatibility checks.
 // Create /private/var/tmp/encore-installer.off to get the system's own behaviour back.
 #import "../AppleApps.h"
-#import "../DecryptDayMode.h"
+#import "../DecryptDaySwitch.h"
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
 #include <objc/message.h>
@@ -21,15 +21,11 @@ static NSString *const kNewestVersion = @"27.2", *const kNewestBuild = @"24B156"
 static BOOL enabled(void) { return access("/private/var/tmp/encore-installer.off", F_OK) != 0; }
 
 // Apps from decrypt.day (tweak/store) are installed with the version spoof off.
-static BOOL installs(void) { return enabled() || ELDecryptDay() != ELDecryptDayOff; }
+static BOOL installs(void) { return enabled() || ELDecryptDayOn(); }
 
-// What Apple is told when an app is asked for, nil for the truth. If only the newest apps come from decrypt.day, the others come from Apple, which
-// must not send a version for iOS 26: this phone could not open it.
-static BOOL asksForNewest(void) { return ELDecryptDay() == ELDecryptDayAll; }
-static NSString *storeVersion(void) { return asksForNewest() ? kNewestVersion : enabled() ? kVersion : nil; }
-static NSString *storeBuild(void) { return asksForNewest() ? kNewestBuild : enabled() ? kBuild : nil; }
-// What the App Store's pages are told, which decide whether there is a button to tap.
-static NSString *pageVersion(void) { return ELDecryptDay() != ELDecryptDayOff ? kNewestVersion : enabled() ? kVersion : nil; }
+// What the App Store is told, nil for the truth. With decrypt.day on it offers apps for iOS 26 and 27 too, and every download goes there.
+static NSString *storeVersion(void) { return ELDecryptDayOn() ? kNewestVersion : enabled() ? kVersion : nil; }
+static NSString *storeBuild(void) { return ELDecryptDayOn() ? kNewestBuild : enabled() ? kBuild : nil; }
 
 static IMP hook(Class cls, const char *name, id block) {
     Method m = cls ? class_getInstanceMethod(cls, sel_registerName(name)) : NULL;
@@ -178,7 +174,7 @@ static void hookPages(void) {
     __block IMP old = NULL;
     old = hook(objc_getClass("JetEngine.JSHostObject"), sel_getName(s), ^BOOL(id self, id major, id minor, id patch) {
         if (((BOOL (*)(id, SEL, id, id, id))old)(self, s, major, minor, patch)) return YES;
-        NSArray<NSString *> *newest = [pageVersion() componentsSeparatedByString:@"."];
+        NSArray<NSString *> *newest = [storeVersion() componentsSeparatedByString:@"."];
         if (!newest) return NO;
         const NSInteger wanted = number(major), newestMajor = newest[0].integerValue, newestMinor = newest[1].integerValue;
         return (wanted < newestMajor || (wanted == newestMajor && number(minor) <= newestMinor));

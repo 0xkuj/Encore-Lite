@@ -1544,8 +1544,8 @@ static bool automaticPass() {
         NSString *build = update ? updateOf(a, adapter) : buildOf(a);
         NSDictionary *failure = failures[a.identifier]; int tries = [failure[@"build"] isEqual:build] ? [failure[@"tries"] intValue] : 0;
         if (tries >= 3) continue;
-        // Counted before it starts, for the case that this program is ended meanwhile.
-        failures[a.identifier] = @{@"build": build, @"tries": @(tries + 1), @"reason": kStopped};
+        // Counted before it starts, for the case that this program is ended meanwhile. While "pid" runs it is not a failure yet.
+        failures[a.identifier] = @{@"build": build, @"tries": @(tries + 1), @"reason": kStopped, @"pid": @(getpid())};
         [failures writeToFile:statePath(@"failures.plist") atomically:YES];
         try {
             separately(a, update, tries == 2);

@@ -113,6 +113,12 @@ static NSString *install(NSString *ipa, NSString *identifier, NSDictionary *meta
     return ok ? nil : [NSString stringWithFormat:EL(@"install.failed"), error.localizedDescription ?: EL(@"install.unknown")];
 }
 
+// encore-patch notes a failure before it starts, in case it is ended meanwhile, and removes it after. Until then it is none.
+static BOOL stillWorking(NSDictionary *failure) {
+    const pid_t pid = [failure[@"pid"] intValue];
+    return pid > 0 && (!kill(pid, 0) || errno == EPERM);
+}
+
 // encore-patch signs the app again, and adapts it if it needs a newer iOS. Then it removes the mark.
 static NSString *waitUntilReady(NSString *identifier, NSString *state) {
     NSString *failures = [state stringByAppendingPathComponent:@"failures.plist"];
@@ -120,7 +126,10 @@ static NSString *waitUntilReady(NSString *identifier, NSString *state) {
     for (NSDate *start = NSDate.date; -start.timeIntervalSinceNow < 600; sleep(1)) @autoreleasepool {
         if (access(markOf(identifier).fileSystemRepresentation, F_OK)) return nil;
         NSDictionary *failure = [NSDictionary dictionaryWithContentsOfFile:failures][identifier];
-        if (failure && ![failure isEqual:old]) return [NSString stringWithFormat:EL(@"install.patchError"), ELReason(failure[@"reason"])];
+        if (!failure || [failure isEqual:old] || stillWorking(failure)) continue;
+        // It may have finished since the file was read.
+        if (access(markOf(identifier).fileSystemRepresentation, F_OK)) return nil;
+        if ([failure isEqual:[NSDictionary dictionaryWithContentsOfFile:failures][identifier]]) return [NSString stringWithFormat:EL(@"install.patchError"), ELReason(failure[@"reason"])];
     }
     return EL(@"install.timeout");
 }

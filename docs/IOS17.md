@@ -12,7 +12,7 @@ It needs ElleKit, AppSync Unified, ldid and launchctl. SpringBoard has to be res
 | System | Device | |
 |---|---|---|
 | iOS 17.0 | iPhone 12 mini, Dopamine | ChatGPT, Claude, Gemini, Google Meet, Life Time, Muse, Perplexity and Slack open |
-| iOS 17.1.1 | iPhone 15 Pro, Dopamine | the package installs and patches ChatGPT, Google Calendar and Perplexity, with no crash report since |
+| iOS 17.1.1 | iPhone 15 Pro, Dopamine | 0.4.11 installs and patches ChatGPT, Claude, FlashScore, Google Calendar, Grok, Mastodon, Muse, Perplexity and Shazam; what 0.4.11 fixes was tested on 17.0 only |
 | iOS 17.2 to 17.3.1 | none | the libraries are built from these systems' exports, and never ran |
 
 That an app opens does not say that all of it works. Known problems: Airalo ends itself in its payment library, ChatGPT's widget exceeds
@@ -37,6 +37,13 @@ Apps that require iOS 26 cannot run.
   `__swift60_hooks` or later. iOS 17's runtime reads `__swift59_hooks`, so the patcher gives the section that name (Claude).
 - **Names with a pack of conformances are rewritten.** iOS 17's Swift cannot read `HX` in a mangled type name.
   [PackNames17.cpp](../tweak/ios17/compat/PackNames17.cpp) finds where the list starts, and `compat.c` writes it the older way.
+- **The list of apps is asked for again when the control app opens**, and `requests` waits up to 15 minutes for an app that is still arriving:
+  launchd only tells of new folders, not of what lands in one later. An app whose Info.plist asks for a newer iOS than its program does is
+  listed too, as one that needs no patch.
+- **UIKit gives up earlier on icon names it does not list**, before it asks the catalog, so `SymbolNames.m` also answers in `_UIAssetManager`.
+- **Not every fix for iOS 16 belongs here.** `SymbolTransforms.m` must stay out: iOS 17 applies the transform itself, and icons come out moved
+  or blank with it. `OpusAudio.m`, `SceneIdentifier.m`, `DataSourceInvalidation.m`, `WeakReferences.c` and `missing/runtime/ClassNames.cpp`
+  repair what iOS 17.0 does right by itself.
 - **The control app gets permission for the network.** iPhones made for mainland China ask for each app, but may not ask for one that a
   jailbreak installed. `encore-patch network` allows it once, on those iPhones only; `encore-patch network always` does it on any.
   This has not been tried on such an iPhone.

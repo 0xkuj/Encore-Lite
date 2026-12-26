@@ -35,6 +35,7 @@
 #include <atomic>
 #include <cstdio>
 #include <fstream>
+#include <map>
 #include <mutex>
 #include <sstream>
 #include <stdexcept>
@@ -565,6 +566,7 @@ static void relocate(NSString *app, std::vector<Change> &changes, NSString *fold
 // signatures do not fit the decrypted code: also one for iOS 16 has to be signed again. `waits`: that is still to be done.
 // `outside`: an app for iOS 17 or 18 that something else installed and nobody adapted yet, TrollStore for example (issue 21). It is not
 // encrypted either, and is treated like those.
+// `fits`: its Info.plist asks for a newer iOS, but its program does not.
 // Whether an app is for a newer system than this one. For iOS 16 that is any of iOS 17 and up; iOS 17.0 also lacks what came with 17.1 to 17.6.
 static bool needsNewer(NSString *minimum) {
 #if ENCORE_SYSTEM >= 17
@@ -580,7 +582,7 @@ static bool needsNewer(NSString *minimum) {
     return minimum.intValue > ENCORE_SYSTEM;
 #endif
 }
-struct App { NSString *path, *identifier, *name, *version, *minimum, *executable; int major; bool newer, decrypted, waits, outside; };
+struct App { NSString *path, *identifier, *name, *version, *minimum, *executable; int major; bool newer, decrypted, waits, outside, fits; };
 enum Condition { Store, Patched, Foreign, Unreadable };
 
 static NSString *recordFolder(NSString *identifier) { return [[kState stringByAppendingPathComponent:@"apps"] stringByAppendingPathComponent:identifier]; }
@@ -602,7 +604,7 @@ static std::vector<App> installedApps() {
         for (NSString *n in [fm contentsOfDirectoryAtPath:folder error:nil]) {
             if (![n.pathExtension isEqual:@"app"]) continue;
             NSString *path = [folder stringByAppendingPathComponent:n]; NSDictionary *i = infoOf(path);
-            App a = {path, text(i[@"CFBundleIdentifier"]), text(i[@"CFBundleDisplayName"] ?: i[@"CFBundleName"]), text(i[@"CFBundleVersion"]), text(i[@"MinimumOSVersion"]), text(i[@"CFBundleExecutable"]), 0, false, false, false, false};
+            App a = {path, text(i[@"CFBundleIdentifier"]), text(i[@"CFBundleDisplayName"] ?: i[@"CFBundleName"]), text(i[@"CFBundleVersion"]), text(i[@"MinimumOSVersion"]), text(i[@"CFBundleExecutable"]), 0, false, false, false, false, false};
             a.major = a.minimum.intValue; a.newer = needsNewer(a.minimum);
             NSDictionary *record = a.identifier.length ? recordOf(a.identifier) : nil;
             a.waits = a.identifier.length && marked(a.identifier, path);
@@ -611,7 +613,7 @@ static std::vector<App> installedApps() {
             // that there. Such an app runs here as it is. One that was patched although it does is still looked after.
             uint32_t built = 0;
             if (a.identifier.length && a.executable.length && a.newer && a.major < 26 && conditionOf(a, &built) != Patched && built
-                && [NSProcessInfo.processInfo isOperatingSystemAtLeastVersion:{built >> 16, built >> 8 & 255, built & 255}]) { a.major = built >> 16; a.newer = false; }
+                && [NSProcessInfo.processInfo isOperatingSystemAtLeastVersion:{built >> 16, built >> 8 & 255, built & 255}]) { a.major = built >> 16; a.newer = false; a.fits = true; }
             if (a.identifier.length && a.executable.length && !a.decrypted && a.newer && a.major < 26 && conditionOf(a) == Foreign) a.decrypted = a.outside = true;
             if (!a.name.length) a.name = n.stringByDeletingPathExtension;
             if (a.identifier.length && a.executable.length && ![a.identifier hasPrefix:@"com.apple."]) out.push_back(a);
@@ -1092,7 +1094,7 @@ static bool outdated(const App &a, NSDictionary *record) {
 // How failures.plist names the update of a patched app.
 static NSString *updateOf(const App &a, NSString *adapter) { return [NSString stringWithFormat:@"%@ %@", buildOf(a), adapter]; }
 
-// What the control app shows. `state`: unsupported, waiting, restored, failed, patched, outdated (patched by a version
+// What the control app shows. `state`: runs (needs no patch), unsupported, waiting, restored, failed, patched, outdated (patched by a version
 // that did it differently or had other libraries; with a `reason` if the update failed), elsewhere, changed or unreadable.
 // Always about what is installed now, and by one thread at a time (NewApps): an older list must not replace a newer one.
 static void report() {
@@ -1101,7 +1103,8 @@ static void report() {
     NSDictionary *failures = [NSDictionary dictionaryWithContentsOfFile:statePath(@"failures.plist")];
     NSMutableArray *out = [NSMutableArray array];
     for (auto &a : installedApps()) @autoreleasepool {
-        if ((!a.newer && !a.decrypted) || access(a.path.fileSystemRepresentation, F_OK)) continue;
+        const bool runs = ENCORE_SYSTEM >= 17 && a.fits && !a.decrypted;       // shown, or it would seem to be missing
+        if ((!a.newer && !a.decrypted && !runs) || access(a.path.fileSystemRepresentation, F_OK)) continue;
         NSDictionary *record = recordOf(a.identifier), *failure = failures[a.identifier];
         const bool ours = record && describes(record, a);
         const Condition c = conditionOf(a); NSString *state = @"unreadable";
@@ -1110,7 +1113,8 @@ static void report() {
         const bool busy = [[NSDictionary dictionaryWithContentsOfFile:statePath(@"working.plist")][@"id"] isEqual:a.identifier]
             && [failure[@"reason"] isEqual:kStopped];              // counted before it started: no failure yet
         const bool failed = !busy && (old || c == Store) && [failure[@"build"] isEqual:old && adapterNow() ? updateOf(a, adapterNow()) : buildOf(a)];
-        if (c == Patched) state = old ? @"outdated" : ours ? @"patched" : @"elsewhere";
+        if (runs) state = @"runs";
+        else if (c == Patched) state = old ? @"outdated" : ours ? @"patched" : @"elsewhere";
         else if (c == Foreign) state = @"changed";
         else if (a.major >= 26) state = @"unsupported";
         else if (c == Store) state = [skipped containsObject:a.identifier] ? @"restored" : failed ? @"failed" : @"waiting";
@@ -1489,6 +1493,23 @@ static void noteVersions() {
     }
     if (![all isEqual:old]) tell(file, all);
 }
+// What is in the folders of the apps: an app can also arrive in a folder that is there already, which kApps itself does not tell.
+// `arriving`: one of them, not older than half an hour, has an app without its program.
+static std::map<std::string, std::pair<time_t, long>> appFolders(bool &arriving) {
+    std::map<std::string, std::pair<time_t, long>> out; arriving = false; NSFileManager *fm = NSFileManager.defaultManager;
+    for (NSString *uuid in [fm contentsOfDirectoryAtPath:kApps error:nil]) @autoreleasepool {
+        NSString *folder = [kApps stringByAppendingPathComponent:uuid]; struct stat st;
+        if (stat(folder.fileSystemRepresentation, &st)) continue;
+        out[uuid.UTF8String] = {st.st_mtimespec.tv_sec, st.st_mtimespec.tv_nsec};
+        if (time(nullptr) - st.st_mtime > 1800) continue;
+        for (NSString *n in [fm contentsOfDirectoryAtPath:folder error:nil]) {
+            if (![n.pathExtension isEqual:@"app"]) continue;
+            NSString *path = [folder stringByAppendingPathComponent:n], *program = text(infoOf(path)[@"CFBundleExecutable"]);
+            if (!program.length || access([path stringByAppendingPathComponent:program].fileSystemRepresentation, F_OK)) arriving = true;
+        }
+    }
+    return out;
+}
 // Only what the control app asks for, and the list it shows: nothing is patched, updated or tried again by itself. For the package of
 // iOS 17 (tweak/ios17), whose launch daemon runs this when a request or an app arrives.
 static int requested() {
@@ -1499,8 +1520,9 @@ static int requested() {
     for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:kWork error:nil])        // of a killed run
         if ([name hasPrefix:@"encore-patch-"]) remove([kWork stringByAppendingPathComponent:name]);
     publishNow();
+    const time_t start = time(nullptr);
     for (;;) @autoreleasepool {
-        const struct timespec seen = appsChanged();
+        bool arriving; const auto seen = appFolders(arriving);
         while (serveRequests()) {}
         NSArray *left = leftRecords();
         for (int i = 0; i < 8 && !requests().count; i++) usleep(500000);        // the files of an app follow shortly after its folder
@@ -1510,8 +1532,9 @@ static int requested() {
         NSArray *still = left.count ? leftRecords() : @[];
         for (NSString *identifier in left) if ([still containsObject:identifier]) { say(@"%@ is not installed any more, its App Store files are deleted", identifier); remove(recordFolder(identifier)); }
         publishNow();
-        const struct timespec now = appsChanged();
-        if (!requests().count && now.tv_sec == seen.tv_sec && now.tv_nsec == seen.tv_nsec) return 0;
+        // launchd does not start this again for the rest of an app that is on its way: wait for it, but not forever.
+        const bool same = appFolders(arriving) == seen;
+        if (!requests().count && same && (!arriving || time(nullptr) - start > 900)) return 0;
     }
 }
 

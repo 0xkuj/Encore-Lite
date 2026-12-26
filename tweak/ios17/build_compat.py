@@ -12,7 +12,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+sys.path[:0] = [str(HERE), str(HERE.parent.parent / 'scripts')]
+import compat_symbols
 from without_dups import without_dups
 from salvage import salvage, type_names
 
@@ -26,7 +27,7 @@ TARGET = 'arm64-apple-ios17.0'
 SWIFT = ['xcrun', 'swiftc', '-sdk', SDK, '-target', TARGET, '-O', '-wmo', '-enable-library-evolution', '-parse-as-library', '-suppress-warnings',
          '-Xfrontend', '-disable-availability-checking', '-Xfrontend', '-disable-autolink-frameworks', '-Xfrontend',
          '-disable-cross-import-overlays']
-CLANG = ['clang', '-target', TARGET, '-isysroot', SDK, '-O2', '-w']
+CLANG = ['clang', '-target', TARGET, '-isysroot', SDK, '-O2', '-w', '-DENCORE_SYSTEM=17']
 # name, sources, ABI module name (None: the names are given in the source), more flags
 MODULES = [
     ('EncoreConcurrency', ['subviews/Concurrency.swift'], None, []),
@@ -73,6 +74,8 @@ MODULES = [
     ('Synchronization', ['synchronization/Atomic.swift', 'synchronization/Mutex.swift', 'synchronization/Representations.swift', 'synchronization/MoreRepresentations.swift',
                          'missing/runtime/AtomicInt.swift'], None, [f for n in ('StaticExclusiveOnly', 'RawLayout', 'BuiltinModule') for f in ('-enable-experimental-feature', n)]),
     ('EncoreTaskGroups', ['mobile/TaskGroups.swift'], None, ['-DENCORE_MOBILE']),
+    ('EncoreTaskLocals', ['mobile/TaskLocals.swift'], None, []),
+    ('EncoreSymbolImages', ['mobile/SymbolImages.swift'], None, []),
     ('EncoreExecutorDefaults', ['missing/runtime/ExecutorDefaults.swift'], 'Swift', []),
     ('EncoreActivityKit', ['mobile/ActivityKitBackport.swift'], None, ['-DENCORE_MOBILE']),
     ('EncoreContactAccess', ['missing/swiftui/ported/ContactAccess.swift'], 'ContactsUI', []),
@@ -147,7 +150,8 @@ SALVAGED = [
       ('CoreTransferable', 'CoreTransferable'), ('Codable', 'Swift'), ('WebKitProxies', 'WebKit'), ('PassKitLater', 'PassKit'), ('FileTypes', 'UniformTypeIdentifiers'),
       ('ShazamKit', 'ShazamKit'), ('Contacts', 'Contacts'))),
 ]
-CSOURCES = ['mobile/LocalAuthPolicy.m', 'missing/swiftui/Popover.c', 'missing/swiftui/Popover.s', '../tweak/ios17/compat/Period17.c', '../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/NewerSystem.c', 'mobile/ActivityKitRequest.s', 'missing/runtime/TaskEntries.c', 'missing/runtime/DeinitOnExecutor.c', 'missing/runtime/StartOnMainActor.c', '../tweak/ios17/compat/Glyph17.m', '../tweak/ios17/compat/WebCredentials17.m',
+CSOURCES = ['mobile/LocalAuthPolicy.m', 'mobile/ControlTaps.m', 'mobile/SymbolNames.m', 'mobile/ImageAsset.m', 'mobile/NewerInitializers.m', 'mobile/ExecutorCheck.c',
+            'mobile/TaskLocalValues.c', 'mobile/BNNSGraph.c', 'mobile/MetalVersions.m', 'mobile/RetargetMetallib.cpp', 'mobile/HostHitTest.m', 'mobile/SystemGesture.c', 'missing/swiftui/Popover.c', 'missing/swiftui/Popover.s', '../tweak/ios17/compat/Period17.c', '../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/NewerSystem.c', 'mobile/ActivityKitRequest.s', 'missing/runtime/TaskEntries.c', 'missing/runtime/DeinitOnExecutor.c', 'missing/runtime/StartOnMainActor.c', '../tweak/ios17/compat/Glyph17.m', '../tweak/ios17/compat/WebCredentials17.m',
             'missing/small/ToolPicker.m', 'mobile/AsyncIteratorThunk.s', 'mobile/AsyncIteratorThunkSize.c', 'mobile/AssociatedWitness.c', 'mobile/NewerConstants.m', 'mobile/NewerFunctions.m',
             'mobile/MissingFunctions.c', 'mobile/MissingFunctionThunks.s', 'mobile/MissingData.c', 'mobile/MissingClasses.m', 'missing/frameworks/Smaller.c',
             'missing/runtime/Descriptors.s', 'runtime/compat.c', 'missing/uikit/UIKitClasses.m', 'missing/uikit/ServiceClasses.m', 'missing/uikit/AVClasses.m',
@@ -155,7 +159,8 @@ CSOURCES = ['mobile/LocalAuthPolicy.m', 'missing/swiftui/Popover.c', 'missing/sw
 # Linked whatever is wanted: they work by themselves.
 ALWAYS = ['../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/MissingFunctions.c', 'mobile/MissingData.c', 'mobile/MissingClasses.m', 'runtime/compat.c', 'mobile/AssociatedWitness.c', 'mobile/AsyncIteratorThunk.s',
           'mobile/AsyncIteratorThunkSize.c', 'mobile/MissingFunctionThunks.s', 'mobile/UIKitSelectors.m', 'mobile/AppSelectorGaps.m', 'mobile/OSVersion.m',
-          '../tweak/ios17/compat/WebCallback.m', 'mobile/LocalAuthPolicy.m',
+          '../tweak/ios17/compat/WebCallback.m', 'mobile/LocalAuthPolicy.m', 'mobile/HostHitTest.m', 'mobile/ControlTaps.m', 'mobile/SystemGesture.c',
+          'mobile/SymbolNames.m', 'mobile/ImageAsset.m', 'mobile/NewerInitializers.m', 'mobile/MetalVersions.m',
           '../tweak/ios17/compat/Period17.c',
           '../tweak/ios17/compat/Encore17.c']
 # Exported although iOS 17.0 has them (the reasons are in docs/REWRITE-IOS16.md), and the stand-ins the patcher names.
@@ -167,6 +172,15 @@ FORCED += [l.split()[0] for l in (SHIMS / 'mobile/forced.txt').read_text().split
 FORCED += ['_$s9SwiftData6SchemaC16PropertyMetadataV4name7keypath12defaultValue8metadataAESS_s10AnyKeyPathCypSgAA0cD0_pSgtcfC']
 # Bank data, which FinanceKit has since iOS 17.4 (compat/Finance17.c).
 FORCED += ['_$s10FinanceKit0A5StoreC15isDataAvailableySbAC0E4TypeOFZ']
+# What our own function replaces although the system has one, which it calls itself (scripts/compat_symbols.py, shims/mobile/SystemGesture.c).
+REPLACED = {'_$s7SwiftUI4ViewPAAE25encoreHighPriorityGesture_9includingQrqd___AA0G4MaskVtAA0G0Rd__lF' + end:
+            '_$s7SwiftUI4ViewPAAE19highPriorityGesture_9includingQrqd___AA0F4MaskVtAA0F0Rd__lF' + end for end in ('', 'QOMQ')}
+# The same for functions of the runtime and SwiftUI that have Apple's name in our sources, and those the patcher renames calls to.
+OWN = ['_swift_task_isCurrentExecutor', '_swift_task_localValuePush', '_swift_task_localValuePop',
+       '_$ss9TaskLocalC9withValue_9operation4file4lineqd__x_qd__yKXESSSutKlF', '_$ss9TaskLocalC9withValue_9operation4file4lineqd__x_qd__yYaKXESSSutYaKlF',
+       '_$ss9TaskLocalC9withValue_9operation4file4lineqd__x_qd__yYaKXESSSutYaKlFTu',
+       '_$s7SwiftUI5LabelVA2A4TextVRszAA5ImageVRs_rlE_06systemE0ACyAeGGAA18LocalizedStringKeyV_SStcfC',
+       '_$s7SwiftUI5LabelVA2A4TextVRszAA5ImageVRs_rlE_06systemE0ACyAeGGqd___SStcSyRd__lufC', '_$encoreImageSystemName', '_$encoreImageSystemVariable']
 STANDINS = ['_encore_async_stub', '_encore_async_fp_stub']
 
 
@@ -226,7 +240,7 @@ def main():
                                     + ['-emit-object', *[source(s) for s in sources], '-o', objects[name]]))
         for s in CSOURCES:
             objects[s] = OUT / (Path(s).stem + Path(s).suffix.replace('.', '_') + '.o')
-            jobs.append(pool.submit(run, s, CLANG + (['-fobjc-arc'] if s.endswith('.m') else []) + ['-c', *(objc(s) if s.endswith('.m') else [SHIMS / s]), '-o', objects[s]]))
+            jobs.append(pool.submit(run, s, CLANG + (['-fobjc-arc'] if s.endswith('.m') else ['-std=c++17', '-fvisibility=hidden', '-fvisibility-inlines-hidden'] if s.endswith('.cpp') else []) + ['-c', *(objc(s) if s.endswith('.m') else [SHIMS / s]), '-o', objects[s]]))
         # RangeSet (iOS 18): Swift's own sources with one change, as in scripts/build_missing.py.
         ranges = [OUT / (n + '.swift') for n in ('RangeSet', 'RangeSetRanges', 'DiscontiguousSlice')]
         for path in ranges:
@@ -286,6 +300,8 @@ def main():
                 if not out: continue
                 objects[name] = out
                 print('salvaged', name, count, 'names;', left_out, 'declarations left out')
+    views = OUT / 'EncoreViews_own.o'; views.write_bytes(objects['EncoreViews'].read_bytes()); objects['EncoreViews'] = views      # the other is kept for next time
+    compat_symbols.keep_system_names(views)
     aliases = dict(reversed(l.split()) for l in (SHIMS / 'mobile/aliases.txt').read_text().splitlines() if l.strip())      # source -> name
     # A function that returns `some` has a descriptor, which @_silgen_name does not rename: it is told by the function's own name.
     opaque, mapped = {}, {}         # the second: functions named in a comment, as the compiler takes them for the SDK's
@@ -366,13 +382,14 @@ def main():
         objects['tables'] = OUT / 'tables.o'
         for s in tables: provided[s] = 'tables'
     print('witness tables filled at load', len(tables))
+    alias.update(REPLACED)
     have = sorted(s for s in provided if (s in wanted or s in sdk or s in exists18) and s not in have17)
     # A salvaged group that gives nothing the system lacks is not linked.
     idle = {g[0] for g in SALVAGED} - {provided[s] for s in have}
     use = set(objects) - idle
     print('not needed:', ' '.join(sorted(n for n in idle if n in objects)))
-    (OUT / 'exports').write_text('\n'.join(have + [s for s in FORCED + STANDINS if s not in have]) + '\n')
-    (OUT / 'aliases').write_text(''.join('%s %s\n' % (a, b) for a, b in [*alias.items(), *((m, s) for s, m in thunks.items())] if b in have))
+    (OUT / 'exports').write_text('\n'.join(have + [s for s in [*FORCED, *REPLACED.values(), *OWN, *STANDINS] if s not in have]) + '\n')
+    (OUT / 'aliases').write_text(''.join('%s %s\n' % (a, b) for a, b in [*alias.items(), *((m, s) for s, m in thunks.items())] if b in have or b in REPLACED.values()))
     frameworks = 'CoreLocation Foundation Combine UIKit CoreGraphics StoreKit AppIntents WidgetKit SwiftUI HealthKit AuthenticationServices Contacts CryptoKit AVFoundation CoreMedia ImageIO IOSurface VideoToolbox Metal QuartzCore Charts Translation AVKit Accessibility PencilKit PassKit Symbols Accelerate ExtensionFoundation CoreSpotlight Network Security _AppIntents_SwiftUI _AVKit_SwiftUI _AuthenticationServices_SwiftUI _MapKit_SwiftUI MapKit VisionKit Vision CoreML LocalAuthentication UniformTypeIdentifiers CoreTransferable WebKit ShazamKit Photos JavaScriptCore SwiftData CoreData TipKit CoreText ActivityKit Intents MediaPlayer AudioToolbox CoreAudio CoreVideo QuickLook PhotosUI ContactsUI EventKit UserNotifications BackgroundTasks CoreBluetooth SpriteKit SceneKit ARKit RealityKit GameKit NaturalLanguage Speech CloudKit CoreMotion CoreImage AVFAudio'.split()
     link = ['xcrun', 'swiftc', '-sdk', SDK, '-target', TARGET, '-emit-library', '-o', OUT / 'EncoreApps17.dylib', *[objects[n] for n in sorted(use)],
             '-Xlinker', '-install_name', '-Xlinker', '/usr/lib/EncoreApps16.dylib', '-Xlinker', '-exported_symbols_list', '-Xlinker', OUT / 'exports', '-Xlinker', '-alias_list', '-Xlinker', OUT / 'aliases',
@@ -381,7 +398,7 @@ def main():
     print('linked' if not code else 'LINK FAILED\n' + error[-6000:], len(have), 'names from', len(use), 'sources')
     if not code:            # a hidden one is not exported although it is asked for, and an app would get NULL
         real = set(defined_names(OUT / 'EncoreApps17.dylib'))
-        hidden = [n for n in have + FORCED + STANDINS if n not in real]
+        hidden = [n for n in [*have, *FORCED, *REPLACED.values(), *OWN, *STANDINS] if n not in real]
         for n in hidden: print('HIDDEN', n)
         code = bool(hidden)
     # iOS 18 split these off libswiftDarwin, which iOS 17.0 has whole.
@@ -396,7 +413,7 @@ def main():
         split |= whole & {'_' + x.lstrip('_') for x in re.findall(r"_\$s[\w$]+", (Path(SDK) / ('usr/lib/swift/libswift_DarwinFoundation%d.tbd' % n)).read_text())}
     data = OUT / 'data'; data.mkdir(exist_ok=True)
     (data / 'split-overlays.txt').write_text('\n'.join(sorted(split)) + '\n')
-    (data / 'forced.txt').write_text('\n'.join(FORCED) + '\n')
+    (data / 'forced.txt').write_text('\n'.join([*FORCED, *REPLACED.values(), *OWN]) + '\n')
     (data / 'catalog.tsv').write_text('')
     print('split overlay names', len(split))
     print('of the wanted', len(wanted), 'missing still', len(wanted - set(have)))

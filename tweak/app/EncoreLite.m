@@ -98,6 +98,14 @@ static NSString *ask(NSString *identifier, NSString *action) {
     return rename(temporary.fileSystemRepresentation, path.fileSystemRepresentation) ? @(strerror(errno)) : nil;
 }
 
+// launchd starts encore-patch when something changes in that folder. It writes a new list then: it may have missed an app.
+static void askForList(void) {
+    NSString *file = [kChoices stringByAppendingPathComponent:@".list"];
+    mkdir(kChoices.fileSystemRepresentation, 0777);
+    int fd = open(file.fileSystemRepresentation, O_CREAT | O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0644);
+    if (fd >= 0) { close(fd); unlink(file.fileSystemRepresentation); }
+}
+
 // While this file exists encore-patch leaves patched apps as they are until asked (kManual there). It watches the folder, so a change
 // starts it.
 static NSString *manualFile(void) { return [kChoices stringByAppendingPathComponent:@".manual"]; }
@@ -1077,6 +1085,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     [self pause];
     _timer = [NSTimer scheduledTimerWithTimeInterval:1 target:self selector:@selector(refresh) userInfo:nil repeats:YES];
     _switch.on = reportsNewer(); _decryptDay.on = decryptDayOn(); _updates.on = updatesByItself();
+    if (kOnlyAsked && !_troubleshooting) askForList();
     if (kOnlyAsked && _switch.on && !_troubleshooting) [NewerVersions.shared load:NO];
     [self refresh];
 }
@@ -1149,7 +1158,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     }
     if ([state isEqual:@"failed"]) { *color = UIColor.systemRedColor; return [NSString stringWithFormat:EL(@"status.failed"), ELReason(text(app[@"reason"]))]; }
     if ([state isEqual:@"changed"]) { *color = UIColor.systemOrangeColor; return EL(@"status.changed"); }
-    return @{@"waiting": kOnlyAsked ? EL(@"status.notPatched") : EL(@"status.waiting"), @"restored": EL(@"status.restored"), @"elsewhere": EL(@"status.elsewhere"),
+    return @{@"waiting": kOnlyAsked ? EL(@"status.notPatched") : EL(@"status.waiting"), @"restored": EL(@"status.restored"), @"elsewhere": EL(@"status.elsewhere"), @"runs": EL(@"status.runs"),
              @"unsupported": [NSString stringWithFormat:EL(@"status.unsupported"), text(app[@"minimum"])]}[state] ?: EL(@"status.unreadable");
 }
 - (NSInteger)kind:(NSInteger)section { return _troubleshooting ? kFirstOther + section : section; }
@@ -1305,7 +1314,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     }
     if (app[@"reason"] && [app[@"tries"] intValue] < 3 && (_updates.on || [state isEqual:@"failed"])) [message appendString:EL(@"apps.retry")];
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:app[@"name"] message:message preferredStyle:UIAlertControllerStyleActionSheet];
-    if ([@[@"patched", @"outdated"] containsObject:state])
+    if ([@[@"patched", @"outdated", @"runs"] containsObject:state])
         [sheet addAction:[UIAlertAction actionWithTitle:EL(@"apps.open") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { openApp(identifier); }]];
     if ([@[@"waiting", @"restored", @"failed"] containsObject:state])
         [sheet addAction:[UIAlertAction actionWithTitle:EL(@"apps.patch") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [self ask:identifier to:@"adapt"]; }]];

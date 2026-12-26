@@ -727,7 +727,11 @@ static void tell(NSString *name, id contents) {
     if ([contents writeToFile:path atomically:YES]) chmod(path.fileSystemRepresentation, 0644);
 }
 struct Working {
-    Working(const App &a, NSString *step) { tell(@"working.plist", @{@"id": a.identifier, @"step": step, @"pid": @(getpid())}); }
+    NSString *identifier;
+    Working(const App &a, NSString *step) : identifier(a.identifier) { setStep(step); }
+    void setStep(NSString *step) const {
+        tell(@"working.plist", @{@"id": identifier, @"step": step, @"pid": @(getpid()), @"stepStarted": NSDate.date});
+    }
     ~Working() { unlink([kState stringByAppendingPathComponent:@"working.plist"].fileSystemRepresentation); }
 };
 
@@ -867,7 +871,7 @@ static void patchApp(const App &a, bool settle = false) {
     if (NSDictionary *unfinished = recordOf(a.identifier); unfinished && describes(unfinished, a)) putBack(a, unfinished);
     NSString *work = [NSString stringWithFormat:@"%@/encore-patch-%d", kWork, getpid()], *copy = [work stringByAppendingPathComponent:a.path.lastPathComponent];
     remove(work); makeFolder(work); chmod(work.fileSystemRepresentation, 0700);
-    Working working(a, a.decrypted ? @"Patching" : @"Decrypting");
+    Working working(a, @"Preparing");
     // A new file each time, so that the control app can tell it from the one it was reading.
     NSString *log = [kState stringByAppendingPathComponent:@"decrypting.log"]; unlink(log.fileSystemRepresentation);
     if (int fd = open(log.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644); fd >= 0) { fchmod(fd, 0644); close(fd); }
@@ -880,11 +884,13 @@ static void patchApp(const App &a, bool settle = false) {
         if (a.decrypted) {
             if (copyfile(a.path.fileSystemRepresentation, copy.fileSystemRepresentation, nullptr, COPYFILE_ALL | COPYFILE_RECURSIVE | COPYFILE_CLONE)) fail(@"cannot copy the app: %s", strerror(errno));
         } else {
+            working.setStep(@"Decrypting");
             say(@"  decrypting");
             int status = run(@[kHelper, @"-v", @"decrypt", @"--out-dir", a.identifier, a.path, work], log);
             if (status || !looksLikeMacho([copy stringByAppendingPathComponent:a.executable])) fail(@"decryption failed (%d)", status);
         }
 
+        working.setStep(@"Checking");
         // What gets signed again is one program: keep only the part of a universal library that apps load.
         if (kEmbeds || a.decrypted) for (NSString *rel in filesBelow(copy)) @autoreleasepool {
             NSString *path = [copy stringByAppendingPathComponent:rel]; struct stat st;
@@ -902,6 +908,7 @@ static void patchApp(const App &a, bool settle = false) {
             if (run(@[NSBundle.mainBundle.executablePath, @"probe", copy], findings)) fail(@"the check did not finish");
             Findings found; { std::ifstream in(findings.fileSystemRepresentation); addFindings(found, in); }
             auto exports = encore_cache_exports();
+            working.setStep(@"Patching");
             changes = rewriteApp(copy, settings, found, *exports, true, kEmbeds ? &libraries : nullptr, false, copy);
             if (!kEmbeds) relocate(copy, changes, copy);
         }
@@ -926,12 +933,14 @@ static void patchApp(const App &a, bool settle = false) {
             say(@"  %@: still encrypted", rel); unsettled++;
         }
 
+        working.setStep(@"Signing");
         say(@"  signing %zu files", changes.size());
         NSMutableArray *names = [NSMutableArray array];
         for (auto &c : changes) if (![c.path isEqual:a.executable]) [names addObject:c.path];
         [names addObject:a.executable];
         writeSigned(changes, copy);
 
+        working.setStep(@"Installing");
         // Keep the App Store files, then swap. The record is complete before the first file changes.
         NSString *record = recordFolder(a.identifier), *originals = [record stringByAppendingPathComponent:@"originals"];
         remove(record); makeFolder(originals); chmod(originals.fileSystemRepresentation, 0700); chmod(kState.fileSystemRepresentation, 0755);

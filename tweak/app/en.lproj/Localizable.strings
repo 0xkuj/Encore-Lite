@@ -50,6 +50,10 @@
 "status.unsupported" = "Needs iOS %@, cannot run";
 "status.unreadable" = "Cannot be read";
 "step.updating" = "Updating…";
+"step.preparing" = "Preparing…";
+"step.checking" = "Checking compatibility…";
+"step.signing" = "Signing…";
+"step.installing" = "Installing changes…";
 "step.patching" = "Patching…";
 "step.decrypting" = "Decrypting…";
 "step.restoring" = "Restoring…";

@@ -855,3 +855,22 @@ extension View {
         modifier(GeometryChangePair(transform: transform, action: action))
     }
 }
+
+extension View {
+    @_silgen_name("$s7SwiftUI4ViewPAAE22onScrollGeometryChange3for2of6actionQrqd__m_qd__AA0eF0Vcyqd___qd__tctSQRd__lF")
+    public func encoreScrollGeometry<Value: Equatable>(for type: Value.Type,
+            of transform: @escaping (ScrollGeometry) -> Value, action: @escaping (Value, Value) -> Void) -> some View {
+        background(GeometryProbe(transform: { transform(ScrollGeometry($0)) },
+                                 action: { old, new, _ in action(old, new) }, deliverInitial: true).allowsHitTesting(false))
+    }
+    @_silgen_name("$s7SwiftUI4ViewPAAE19onScrollPhaseChangeyQryAA0eF0O_AFtcF")
+    public func encoreScrollPhase(_ action: @escaping (ScrollPhase, ScrollPhase) -> Void) -> some View {
+        background(GeometryProbe(transform: phase, action: { old, new, _ in action(old, new) }).allowsHitTesting(false))
+    }
+    @_silgen_name("$s7SwiftUI4ViewPAAE19onScrollPhaseChangeyQryAA0eF0O_AfA0efG7ContextVtcF")
+    public func encoreScrollContext(_ action: @escaping (ScrollPhase, ScrollPhase, ScrollPhaseChangeContext) -> Void) -> some View {
+        background(GeometryProbe(transform: phase, action: { old, new, scroll in
+            action(old, new, ScrollPhaseChangeContext(geometry: ScrollGeometry(scroll)))
+        }).allowsHitTesting(false))
+    }
+}

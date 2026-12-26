@@ -277,27 +277,21 @@ struct GeometryProbe<Value: Equatable>: UIViewRepresentable {
     return .idle
 }
 
+#if ENCORE_VIEWS17
+// The library for iOS 16 has these in Subview.swift, under Apple's names.
 extension View {
-    #if !ENCORE_VIEWS17
-    @_silgen_name("$s7SwiftUI4ViewPAAE22onScrollGeometryChange3for2of6actionQrqd__m_qd__AA0eF0Vcyqd___qd__tctSQRd__lF")
-    #endif
     public func encoreScrollGeometry<Value: Equatable>(for type: Value.Type,
             of transform: @escaping (ScrollGeometry) -> Value, action: @escaping (Value, Value) -> Void) -> some View {
         background(GeometryProbe(transform: { transform(ScrollGeometry($0)) },
                                  action: { old, new, _ in action(old, new) }, deliverInitial: true).allowsHitTesting(false))
     }
-    #if !ENCORE_VIEWS17
-    @_silgen_name("$s7SwiftUI4ViewPAAE19onScrollPhaseChangeyQryAA0eF0O_AFtcF")
-    #endif
     public func encoreScrollPhase(_ action: @escaping (ScrollPhase, ScrollPhase) -> Void) -> some View {
         background(GeometryProbe(transform: phase, action: { old, new, _ in action(old, new) }).allowsHitTesting(false))
     }
-    #if !ENCORE_VIEWS17
-    @_silgen_name("$s7SwiftUI4ViewPAAE19onScrollPhaseChangeyQryAA0eF0O_AfA0efG7ContextVtcF")
-    #endif
     public func encoreScrollContext(_ action: @escaping (ScrollPhase, ScrollPhase, ScrollPhaseChangeContext) -> Void) -> some View {
         background(GeometryProbe(transform: phase, action: { old, new, scroll in
             action(old, new, ScrollPhaseChangeContext(geometry: ScrollGeometry(scroll)))
         }).allowsHitTesting(false))
     }
 }
+#endif

@@ -67,7 +67,10 @@ static void add(const char *className, const char *selector, id block, const cha
     Class cls = objc_getClass(className);
     if (!cls) return;
     if (onClass) cls = object_getClass(cls);
-    class_addMethod(cls, sel_registerName(selector), imp_implementationWithBlock(block), types);
+    SEL sel = sel_registerName(selector);
+    if (class_getInstanceMethod(cls, sel)) return;
+    IMP imp = imp_implementationWithBlock(block);
+    if (!class_addMethod(cls, sel, imp, types)) imp_removeBlock(imp);
 }
 
 static void installWebKit(void) {
@@ -174,7 +177,23 @@ static void installAccessibility(void) {
     }
 }
 
+static void installAudioPermissions(void) {
+    // Neither service exists on iOS 16. A zero reply would leave the caller
+    // waiting for a prompt and never resume an async permission request.
+    const NSInteger disabled = 'srds';  // AVAudioApplicationMicrophoneInjectionPermissionServiceDisabled
+    const NSUInteger unsupported = 2;   // AVSpeechSynthesisPersonalVoiceAuthorizationStatusUnsupported
+    add("AVAudioApplication", "microphoneInjectionPermission", ^NSInteger(id self) { return disabled; }, "q@:", NO);
+    add("AVAudioApplication", "requestMicrophoneInjectionPermissionWithCompletionHandler:", ^(id cls, void (^done)(NSInteger)) {
+        if (done) dispatch_async(dispatch_get_main_queue(), ^{ done(disabled); });
+    }, "v@:@?", YES);
+    add("AVSpeechSynthesizer", "personalVoiceAuthorizationStatus", ^NSUInteger(id cls) { return unsupported; }, "Q@:", YES);
+    add("AVSpeechSynthesizer", "requestPersonalVoiceAuthorizationWithCompletionHandler:", ^(id cls, void (^done)(NSUInteger)) {
+        if (done) dispatch_async(dispatch_get_main_queue(), ^{ done(unsupported); });
+    }, "v@:@?", YES);
+}
+
 static void installMisc(void) {
+    installAudioPermissions();
     add("PKToolPicker", "initWithToolItems:", ^id(id self, NSArray *items) {
         return ((id (*)(id, SEL))objc_msgSend)(self, sel_registerName("init"));
     }, "@@:@", NO);

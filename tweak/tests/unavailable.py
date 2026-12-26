@@ -27,10 +27,15 @@ def test(work):
                         ('bundled', '@rpath/Later.framework/Later')]:
         dylib(work / 'provider.dylib', path, source)
         dylib(app / label, '@rpath/' + label, client, work / 'provider.dylib')
-    for unavailable in (False, True):
+    for case in ('present', 'missing', 'listed'):
+        unavailable = case != 'present'
+        if case == 'listed':
+            # A saved finding must not supersede known system exports.
+            (work / 'Later.tbd').write_text('_covered _uncovered _$s5Later5moved\n')
+            ra._tbd_cache.clear()
         findings = work / 'findings.tsv'
         findings.write_text('unavailable\tLater\t\n' if unavailable else '')
-        out = work / ('missing' if unavailable else 'present')
+        out = work / case
         subprocess.run([TOOL, 'rewrite', app, out, work, work / 'compat.dylib', '--tbds', work,
                         '--findings', findings], check=True)
         for label in ('system', 'bundled'):
@@ -39,7 +44,7 @@ def test(work):
             native = (out / label).read_bytes()
             assert native == (work / 'reference').read_bytes(), (label, unavailable)
             entries = {e['name']: (e['leaf'], e['weak']) for e in macho.parse_imports(native)['entries']}
-            if unavailable and label == 'system':
+            if case == 'missing' and label == 'system':
                 assert entries['_covered'] == ('EncoreApps16', 0), entries
                 assert entries['_uncovered'] == ('Later', 1), entries
                 assert entries['_$s5Later5moved'] == ('libswiftEarlier', 0), entries

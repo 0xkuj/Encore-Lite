@@ -257,7 +257,7 @@ def compile_objects(work, modern=False):
         c('runtime/SmallEntries.s', clang + desk, False)
         c('runtime/TaskEntries.c', cdesk, False)
         sw('EncoreAsyncNext', ['runtime/AsyncNext.swift'], 'AsyncNext.o', None, desk, extra=checks_off)
-        sw('EncoreConcurrencyMore', ['runtime/ConcurrencyMore.swift'], 'ConcurrencyMore.o', 'Swift', desk,
+        sw('EncoreConcurrencyMore', ['runtime/ConcurrencyMore.swift', 'runtime/JobPriority.swift'], 'ConcurrencyMore.o', 'Swift', desk,
            extra=checks_off + ['-Xfrontend', '-enable-builtin-module'])
         def numbers():
             sources = [SRC / 'runtime/Int128' / n for n in ('Int128.swift', 'UInt128.swift', 'Support.swift')]

@@ -378,7 +378,11 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
         }
     });
 
-    auto linked = [&](const Import &e) { return e.ordinal >= 1 && e.ordinal <= libs.size(); };
+    // Probe and catalog entries identify system providers by leaf. Never apply
+    // them to a bundled framework that happens to share the same name.
+    auto eligible = [&](const Import &e) {
+        return e.ordinal >= 1 && e.ordinal <= libs.size() && (isSystem(e.library) || e.library == S.compatPath);
+    };
     auto inOverlay = [&](const std::string &leaf, const std::string &n) {
         if (known(found.overlay, leaf, n)) return true;
         return sys.has("/usr/lib/swift/libswift" + leaf + ".dylib", n) &&
@@ -406,7 +410,7 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
     auto returnedTo = [&](const Import &e) -> std::string {
         const std::string &n = e.name;
         if (e.library != S.compatPath || inExports(n) || reexported(n)) return "";
-        for (auto &l : libs) if (l != S.compatPath && sys.has(l, n)) return l;
+        for (auto &l : libs) if (l != S.compatPath && isSystem(l) && sys.has(l, n)) return l;
         for (auto &o : found.overlay) if (o.second.count(n)) return "/usr/lib/swift/libswift" + o.first + ".dylib";
         if (starts(n, "_$s")) for (auto &o : sys.overlays()) if (sys.has(o, n)) return o;
         return "";
@@ -416,7 +420,7 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
     std::set<std::string> directOverlays;
     std::unordered_set<std::string> forced = S.forced;
     for (auto &e : info.entries) {
-        if (!linked(e)) continue;
+        if (!eligible(e)) continue;
         if (!e.weak && !(forced.count(e.name) && inExports(e.name))) {
             std::string leaf = encore_library_leaf(e.library);
             if (inOverlay(leaf, e.name) && !inExports(e.name) && !reexportOverlays.count(leaf)) directOverlays.insert(leaf);
@@ -454,6 +458,7 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
     std::string own;                                         // this library's own name
     eachCommand(data, [&](uint32_t cmd, uint32_t, uint64_t at) { if (cmd == LC_ID) own = encore_library_leaf(cstring(data, at + load<uint32_t>(data, at + 8))); });
     for (auto &e : info.entries) {
+        if (!eligible(e)) continue;
         auto it = kRenamed.find(e.name);
         if (it == kRenamed.end() || e.format == 4) continue;
         std::string replacement = it->second;
@@ -472,11 +477,11 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
     // Base names of async function pointers (...Tu). A missing one left NULL crashes the caller
     // before any feature guard, so both it and the function it names go to a generic nil stub.
     std::set<std::string> tuBases;
-    for (auto &e : info.entries) if (ends(e.name, "Tu")) tuBases.insert(e.name.substr(0, e.name.size() - 2));
+    for (auto &e : info.entries) if (eligible(e) && ends(e.name, "Tu")) tuBases.insert(e.name.substr(0, e.name.size() - 2));
 
     auto overlayOrdinal = [&](const std::string &path) { return reexportOverlays.count(overlayLeaf(path)) ? compat : ordinalOf.at(path); };
     for (auto &e : info.entries) {
-        if (!linked(e)) continue;
+        if (!eligible(e)) continue;
         const std::string leaf = encore_library_leaf(e.library); const std::string &n = e.name;
         if (kSplitOverlays.count(leaf) && S.splitOverlaySymbols.count(n)) { if (e.weak) setWeak(data, e, false); continue; }
         if (std::string back = returnedTo(e); !back.empty()) { setOrdinal(data, e, overlayLeaf(back).empty() ? ordinalOf.at(back) : overlayOrdinal(back)); continue; }
@@ -519,7 +524,8 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
     try {
         ImportTable now = encore_parse_imports(data);
         std::map<std::string, uint32_t> byLeaf;
-        for (size_t i = 0; i < now.libraries.size(); i++) byLeaf.emplace(encore_library_leaf(now.libraries[i]), (uint32_t)i + 1);
+        for (size_t i = 0; i < now.libraries.size(); i++)
+            if (isSystem(now.libraries[i])) byLeaf.emplace(encore_library_leaf(now.libraries[i]), (uint32_t)i + 1);
         for (auto &e : now.entries) {                        // undo an earlier run's
             if (!e.weak || e.ordinal != compat || !starts(e.name, "_$s") || inExports(e.name) || reexported(e.name)) continue;
             std::string module = mangledModule(e.name);

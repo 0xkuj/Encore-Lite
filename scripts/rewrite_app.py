@@ -150,7 +150,7 @@ def ios16_overlay_provider(name):
 def ios16_provider_ordinal(name, ord_libs, skip_path):
     """1-based ordinal of a linked library that exports name on iOS 16."""
     for i, path in enumerate(ord_libs, 1):
-        if path != skip_path and name in ios16_exports(path):
+        if path != skip_path and path.startswith(('/System/', '/usr/lib/')) and name in ios16_exports(path):
             return i
     return None
 
@@ -429,7 +429,12 @@ def rewrite_macho(src, dst, catalog, missing, exports, forced, compat_path,
             fh.write(original)
         return {'file': os.path.relpath(src), 'remapped_only': True}
     ord_libs = info['ord_libs']
-    info['entries'] += macho.parse_reexports(original)
+    # Catalog and probe keys are system library names. An app may bundle its own
+    # framework with the same name, even exporting some of the same symbols.
+    entries = [e for e in info['entries'] + macho.parse_reexports(original)
+               if 1 <= e['libord'] <= len(ord_libs)
+               and (ord_libs[e['libord'] - 1] == compat_path or
+                    ord_libs[e['libord'] - 1].startswith(('/System/', '/usr/lib/')))]
 
     data = bytearray(original)
     ncmds, sizeofcmds = struct.unpack_from('<II', data, 16)
@@ -486,8 +491,8 @@ def rewrite_macho(src, dst, catalog, missing, exports, forced, compat_path,
     # Determine overlay libraries needed directly because the compat library
     # does not re-export them.
     direct_overlays = set()
-    for ent in info['entries']:
-        if ent['weak'] or ent['libord'] < 1 or ent['libord'] > len(ord_libs):
+    for ent in entries:
+        if ent['weak']:
             continue
         leaf, name = ent['leaf'], ent['name']
         if name in forced and name in exports:
@@ -523,9 +528,7 @@ def rewrite_macho(src, dst, catalog, missing, exports, forced, compat_path,
         return ios16_overlay_provider(name)
 
     needs_swiftui = False
-    for ent in info['entries']:
-        if ent['libord'] < 1 or ent['libord'] > len(ord_libs):
-            continue
+    for ent in entries:
         prov = moved_provider(ent)
         if prov == SWIFTUI:
             needs_swiftui = True
@@ -572,7 +575,7 @@ def rewrite_macho(src, dst, catalog, missing, exports, forced, compat_path,
             own_name = macho.lib_leaf(original[start:original.index(b'\0', start)].decode('utf-8', 'replace'))
         off += cmdsize
     # Imports the compat library wraps under a shorter name of its own: rename in place, then bind it there.
-    for ent in info['entries']:
+    for ent in entries:
         replacement = RENAMED_IMPORTS.get(ent['name']) if ent['fmt'] != 4 else None
         # On iOS 16's SwiftUI only widget extensions are told their minimum is available: an app there would reach
         # newer SwiftUI that does not exist, while a widget's fallback loses the margins and background iOS 17 gave it.
@@ -592,10 +595,8 @@ def rewrite_macho(src, dst, catalog, missing, exports, forced, compat_path,
     # Base names of async function pointers (...Tu). A missing one, left NULL, crashes the
     # caller before any feature guard, so both the pointer and the function it names are
     # pointed at a generic nil-returning stub (shims/mobile/AsyncIteratorThunk.s).
-    tu_bases = {e['name'][:-2] for e in info['entries'] if e['name'].endswith('Tu')}
-    for ent in info['entries']:
-        if ent['libord'] < 1 or ent['libord'] > len(ord_libs):
-            continue
+    tu_bases = {e['name'][:-2] for e in entries if e['name'].endswith('Tu')}
+    for ent in entries:
         if (ent['leaf'] in ('libswift_errno', 'libswift_stdio', 'libswift_signal')
                 and ent['name'] in SPLIT_OVERLAY_SYMBOLS):
             if ent['weak']:
@@ -703,7 +704,8 @@ def rewrite_macho(src, dst, catalog, missing, exports, forced, compat_path,
         # (module name == library leaf). The selection below re-applies the valid ones.
         by_leaf = {}
         for i, lib in enumerate(now['ord_libs'], 1):
-            by_leaf.setdefault(macho.lib_leaf(lib), i)
+            if lib.startswith(('/System/', '/usr/lib/')):
+                by_leaf.setdefault(macho.lib_leaf(lib), i)
         for ent in now['entries']:
             n = ent['name']
             if (ent['weak'] and ent['libord'] == compat_ord and n not in exports and n not in reexported

@@ -9,11 +9,11 @@ static void installEventKit(id (^usage)(NSString *)) {
                            "requestFullAccessToRemindersWithCompletion:"};
     for (int i = 0; i < 3; i++) {
         NSUInteger type = i == 2 ? 1 : 0;       // EKEntityTypeEvent, EKEntityTypeReminder
-        BOOL writeOnly = i == 1;
         add("EKEventStore", names[i], ^(id store, void (^done)(BOOL, NSError *)) {
             if (!done) return;
-            // Never turn a write-only request into full read/write access.
-            id purpose = writeOnly ? nil : usage(type ? @"NSRemindersUsageDescription" : @"NSCalendarsUsageDescription");
+            // iOS 16 has no access for writing only. With the older description the user is asked for the calendar as a whole, and decides;
+            // refusing by itself would take "add to calendar" away from apps that support iOS 16's way.
+            id purpose = usage(type ? @"NSRemindersUsageDescription" : @"NSCalendarsUsageDescription");
             if (![purpose isKindOfClass:NSString.class] ||
                 ![purpose stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length) {
                 dispatch_async(dispatch_get_main_queue(), ^{ done(NO, nil); });

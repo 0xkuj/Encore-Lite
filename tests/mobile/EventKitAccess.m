@@ -61,7 +61,8 @@ int main(void) {
             check(reminders, @{@"NSRemindersUsageDescription": bad}, -1);
         check(events, both, 0);
         check(reminders, both, 1);
-        check(write, both, -1);
+        check(write, both, 0);
+        check(write, @{@"NSCalendarsWriteOnlyAccessUsageDescription": @"New"}, -1);
         puts("EventKit access tests passed");
     }
 }

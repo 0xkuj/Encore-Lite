@@ -9,6 +9,7 @@
       <string>com.apple.mobile.installd</string>
       <string>com.apple.appstored</string>
       <string>com.apple.AppStore</string>
+      <string>com.apple.TestFlight</string>
       <string>com.apple.installcoordinationd</string>
       <string>com.apple.MobileInstallationHelperService</string>
     </array>
@@ -17,6 +18,7 @@
       <string>installd</string>
       <string>appstored</string>
       <string>AppStore</string>
+      <string>TestFlight</string>
       <string>installcoordinationd</string>
       <string>com.apple.MobileInstallationHelperService</string>
     </array>

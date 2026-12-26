@@ -2,7 +2,7 @@
 //
 // Loaded into installd and its helpers, where the installer compares an app's minimum version with the system's, and
 // into appstored, where the App Store tells Apple which version to send. Apps from Apple are left alone. Also loaded into
-// the App Store itself, whose pages compare an app's minimum version with the system's.
+// the App Store and TestFlight for their local compatibility checks.
 // Create /private/var/tmp/encore-installer.off to get the system's own behaviour back.
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
@@ -170,6 +170,65 @@ static void hookPages(void) {
     });
 }
 
+// ------------------------------------------------------------------------------------------------- TestFlight
+
+// Only TestFlight and its bundled frameworks should see the newer OS. UIKit and other system
+// callers still need the real version, as do compiler availability checks.
+static BOOL testFlightCaller(const void *address) {
+    Dl_info info;
+    return dladdr(address, &info) && info.dli_fname &&
+        (strstr(info.dli_fname, "/TestFlight.app/") || strstr(info.dli_fname, "/TestFlightCore.framework/")) && enabled();
+}
+
+static const NSOperatingSystemVersion betaOS = {18, 7, 0};
+static IMP realOS, realOSString, realAtLeast, realDeviceVersion;
+
+static NSOperatingSystemVersion betaVersion(id self, SEL cmd) {
+    if (testFlightCaller(__builtin_return_address(0))) return betaOS;
+    return ((NSOperatingSystemVersion (*)(id, SEL))realOS)(self, cmd);
+}
+
+static NSString *betaVersionString(id self, SEL cmd) {
+    if (testFlightCaller(__builtin_return_address(0))) return @"Version 18.7 (Build 22H20)";
+    return ((NSString *(*)(id, SEL))realOSString)(self, cmd);
+}
+
+static BOOL betaAtLeast(id self, SEL cmd, NSOperatingSystemVersion wanted) {
+    if (!testFlightCaller(__builtin_return_address(0)))
+        return ((BOOL (*)(id, SEL, NSOperatingSystemVersion))realAtLeast)(self, cmd, wanted);
+    if (wanted.majorVersion != betaOS.majorVersion) return wanted.majorVersion < betaOS.majorVersion;
+    if (wanted.minorVersion != betaOS.minorVersion) return wanted.minorVersion < betaOS.minorVersion;
+    return wanted.patchVersion <= betaOS.patchVersion;
+}
+
+static NSString *betaDeviceVersion(id self, SEL cmd) {
+    if (testFlightCaller(__builtin_return_address(0))) return @"18.7";
+    return ((NSString *(*)(id, SEL))realDeviceVersion)(self, cmd);
+}
+
+// Use direct IMPs so the return address above belongs to the caller, not a block trampoline.
+static IMP replaceVersion(Class cls, SEL selector, IMP replacement) {
+    Method method = cls ? class_getInstanceMethod(cls, selector) : NULL;
+    return method ? method_setImplementation(method, replacement) : NULL;
+}
+
+static void hookTestFlight(void) {
+    Class process = object_getClass(NSProcessInfo.processInfo);
+    realOS = replaceVersion(process, @selector(operatingSystemVersion), (IMP)betaVersion);
+    realOSString = replaceVersion(process, @selector(operatingSystemVersionString), (IMP)betaVersionString);
+    realAtLeast = replaceVersion(process, @selector(isOperatingSystemAtLeastVersion:), (IMP)betaAtLeast);
+    realDeviceVersion = replaceVersion(objc_getClass("UIDevice"), sel_registerName("systemVersion"), (IMP)betaDeviceVersion);
+
+    dlopen("/System/Library/PrivateFrameworks/AppleMediaServices.framework/AppleMediaServices", RTLD_LAZY);
+    Class device = object_getClass(objc_getClass("AMSDevice"));
+    for (NSArray *pair in @[@[@"productVersion", @"18.7"], @[@"buildVersion", @"22H20"]]) {
+        SEL s = NSSelectorFromString(pair[0]);
+        NSString *value = pair[1];
+        __block IMP old = NULL;
+        old = hook(device, sel_getName(s), ^id(id self) { return enabled() ? value : ((id (*)(id, SEL))old)(self, s); });
+    }
+}
+
 __attribute__((constructor)) static void start(void) {
     // Nothing at all while the App Store is still being loaded: EncoreStore.m says why.
     if (!strcmp(getprogname(), "AppStore")) {
@@ -178,6 +237,10 @@ __attribute__((constructor)) static void start(void) {
     }
     @autoreleasepool {
         if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion != 16) return;
+        if (!strcmp(getprogname(), "TestFlight")) {
+            if ([NSBundle.mainBundle.bundleIdentifier isEqual:@"com.apple.TestFlight"]) hookTestFlight();
+            return;
+        }
         hookInstaller();
         if (!strcmp(getprogname(), "appstored")) hookStore();
         os_log(OS_LOG_DEFAULT, "EncoreInstaller: loaded in %{public}s", getprogname());

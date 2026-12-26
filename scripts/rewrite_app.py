@@ -150,7 +150,7 @@ def ios16_overlay_provider(name):
 def ios16_provider_ordinal(name, ord_libs, skip_path):
     """1-based ordinal of a linked library that exports name on iOS 16."""
     for i, path in enumerate(ord_libs, 1):
-        if path != skip_path and name in ios16_exports(path):
+        if path != skip_path and path.startswith(('/System/', '/usr/lib/')) and name in ios16_exports(path):
             return i
     return None
 
@@ -429,7 +429,12 @@ def rewrite_macho(src, dst, catalog, missing, exports, forced, compat_path,
             fh.write(original)
         return {'file': os.path.relpath(src), 'remapped_only': True}
     ord_libs = info['ord_libs']
-    info['entries'] += macho.parse_reexports(original)
+    # Catalog and probe keys are system library names. An app may bundle its own
+    # framework with the same name, even exporting some of the same symbols.
+    entries = [e for e in info['entries'] + macho.parse_reexports(original)
+               if 1 <= e['libord'] <= len(ord_libs)
+               and (ord_libs[e['libord'] - 1] == compat_path or
+                    ord_libs[e['libord'] - 1].startswith(('/System/', '/usr/lib/')))]
 
     data = bytearray(original)
     ncmds, sizeofcmds = struct.unpack_from('<II', data, 16)
@@ -476,11 +481,18 @@ def rewrite_macho(src, dst, catalog, missing, exports, forced, compat_path,
         struct.pack_into('<I', data, flags_off, flags & ~SG_READ_ONLY)
         cleared += 1
 
+    def reported_missing(path, leaf, name):
+        # The probe may name an unavailable provider without listing every symbol.
+        # A bundled framework can have the same leaf as the absent system one.
+        return name in missing.get(leaf, ()) or (
+            leaf in unavailable_libs and path.startswith(('/System/Library/', '/usr/lib/swift/'))
+            and not ios16_exports(path))
+
     # Determine overlay libraries needed directly because the compat library
     # does not re-export them.
     direct_overlays = set()
-    for ent in info['entries']:
-        if ent['weak'] or ent['libord'] < 1 or ent['libord'] > len(ord_libs):
+    for ent in entries:
+        if ent['weak']:
             continue
         leaf, name = ent['leaf'], ent['name']
         if name in forced and name in exports:
@@ -493,7 +505,7 @@ def rewrite_macho(src, dst, catalog, missing, exports, forced, compat_path,
                          and bool(ios16_exports(lib_path)) and name not in ios16_exports(lib_path)
                          and name not in SPLIT_OVERLAY_SYMBOLS)
         missing_here = ((leaf, name) in catalog or leaf in UNMAPPED_LIBS or
-                        (leaf in missing and name in missing[leaf]) or in_overlay or absent_in_tbd
+                        reported_missing(lib_path, leaf, name) or in_overlay or absent_in_tbd
                         or absent_framework(lib_path))
         if not missing_here or name in exports or not in_overlay:
             continue
@@ -508,7 +520,7 @@ def rewrite_macho(src, dst, catalog, missing, exports, forced, compat_path,
             return None
         # Absent from its library: by the export list, or, without one (os.framework), by the phone probe.
         listed = ios16_exports(path)
-        if (name in listed) if listed else (name not in missing.get(macho.lib_leaf(path), ())):
+        if (name in listed) if listed else not reported_missing(path, macho.lib_leaf(path), name):
             return None
         # iOS 18 split SwiftUI in two. Xcode links the half through the whole, other tools name it directly.
         if macho.lib_leaf(path) == 'SwiftUICore' and name in ios16_exports(SWIFTUI):
@@ -516,9 +528,7 @@ def rewrite_macho(src, dst, catalog, missing, exports, forced, compat_path,
         return ios16_overlay_provider(name)
 
     needs_swiftui = False
-    for ent in info['entries']:
-        if ent['libord'] < 1 or ent['libord'] > len(ord_libs):
-            continue
+    for ent in entries:
         prov = moved_provider(ent)
         if prov == SWIFTUI:
             needs_swiftui = True
@@ -565,7 +575,7 @@ def rewrite_macho(src, dst, catalog, missing, exports, forced, compat_path,
             own_name = macho.lib_leaf(original[start:original.index(b'\0', start)].decode('utf-8', 'replace'))
         off += cmdsize
     # Imports the compat library wraps under a shorter name of its own: rename in place, then bind it there.
-    for ent in info['entries']:
+    for ent in entries:
         replacement = RENAMED_IMPORTS.get(ent['name']) if ent['fmt'] != 4 else None
         # On iOS 16's SwiftUI only widget extensions are told their minimum is available: an app there would reach
         # newer SwiftUI that does not exist, while a widget's fallback loses the margins and background iOS 17 gave it.
@@ -585,10 +595,8 @@ def rewrite_macho(src, dst, catalog, missing, exports, forced, compat_path,
     # Base names of async function pointers (...Tu). A missing one, left NULL, crashes the
     # caller before any feature guard, so both the pointer and the function it names are
     # pointed at a generic nil-returning stub (shims/mobile/AsyncIteratorThunk.s).
-    tu_bases = {e['name'][:-2] for e in info['entries'] if e['name'].endswith('Tu')}
-    for ent in info['entries']:
-        if ent['libord'] < 1 or ent['libord'] > len(ord_libs):
-            continue
+    tu_bases = {e['name'][:-2] for e in entries if e['name'].endswith('Tu')}
+    for ent in entries:
         if (ent['leaf'] in ('libswift_errno', 'libswift_stdio', 'libswift_signal')
                 and ent['name'] in SPLIT_OVERLAY_SYMBOLS):
             if ent['weak']:
@@ -636,7 +644,7 @@ def rewrite_macho(src, dst, catalog, missing, exports, forced, compat_path,
                          and bool(ios16_exports(lib_path)) and name not in ios16_exports(lib_path)
                          and name not in SPLIT_OVERLAY_SYMBOLS)
         missing_here = ((leaf, name) in catalog or leaf in UNMAPPED_LIBS or
-                        (leaf in missing and name in missing[leaf]) or in_overlay or absent_in_tbd
+                        reported_missing(lib_path, leaf, name) or in_overlay or absent_in_tbd
                         or absent_framework(lib_path))
         if not missing_here:
             continue
@@ -696,7 +704,8 @@ def rewrite_macho(src, dst, catalog, missing, exports, forced, compat_path,
         # (module name == library leaf). The selection below re-applies the valid ones.
         by_leaf = {}
         for i, lib in enumerate(now['ord_libs'], 1):
-            by_leaf.setdefault(macho.lib_leaf(lib), i)
+            if lib.startswith(('/System/', '/usr/lib/')):
+                by_leaf.setdefault(macho.lib_leaf(lib), i)
         for ent in now['entries']:
             n = ent['name']
             if (ent['weak'] and ent['libord'] == compat_ord and n not in exports and n not in reexported
@@ -716,7 +725,7 @@ def rewrite_macho(src, dst, catalog, missing, exports, forced, compat_path,
             # Absent on iOS 16: by the library's export list, or, for a library without one, by the
             # on-device symbol probe.
             absent = (name not in ios16_exports(path) if ios16_exports(path)
-                      else name in missing.get(macho.lib_leaf(path), ()))
+                      else reported_missing(path, macho.lib_leaf(path), name))
             if (path.startswith(('/System/', '/usr/lib/')) and name not in exports and name not in reexported
                     and absent and plain_function_name(name)
                     and (stand_in_any or mangled_module(name) in STAND_IN_MODULES)):

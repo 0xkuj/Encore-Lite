@@ -27,6 +27,7 @@ def main():
     jobs += [('classic ' + app, ['classic_fixups.py', str(HERE.parents[1] / 'local/rewrite' / app / 'decrypted')])
              for app in ('com.airbnb.app', 'com.ubercab.UberClient', 'com.duolingo.DuolingoMobile', 'com.getdropbox.Dropbox')]
     jobs += [('%s %s' % (name, app), [*command, app]) for app in APPS for name, command in each]
+    jobs.append(('unavailable', ['unavailable.py']))
 
     def run(job):
         name, command = job

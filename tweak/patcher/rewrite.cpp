@@ -406,6 +406,9 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
 
     std::set<std::string> directOverlays;
     std::unordered_set<std::string> forced = S.forced;
+    // Is there data in FinanceKit? Only a program that knows of bank data, new in iOS 17.4, gets the library's answer.
+    if (std::none_of(info.entries.begin(), info.entries.end(), [](const Import &e) { return e.name == "_$s10FinanceKit0A5StoreC8DataTypeO09financialD0yA2EmFWC"; }))
+        forced.erase("_$s10FinanceKit0A5StoreC15isDataAvailableySbAC0E4TypeOFZ");
     for (auto &e : info.entries) {
         if (!linked(e)) continue;
         if (!e.weak && !(forced.count(e.name) && inExports(e.name))) {
@@ -605,6 +608,15 @@ bool encore_requires(const Bytes &d, const std::map<std::string, std::string> &p
         if (isLoad(cmd) && cmd != LC_WEAK && cmd != LC_LAZY) yes |= paths.count(cstring(d, at + load<uint32_t>(d, at + 8))) != 0;
     });
     return yes;
+}
+
+std::set<std::string> encore_required(const Bytes &original) {
+    ImportTable info; std::set<std::string> out;
+    try { info = encore_parse_imports(original); } catch (const std::runtime_error &) { return out; }
+    try { for (auto &e : encore_parse_reexports(original)) info.entries.push_back(std::move(e)); } catch (const std::runtime_error &) {}
+    for (auto &e : info.entries)
+        if (!e.weak && e.ordinal >= 1 && e.ordinal <= info.libraries.size() && isSystem(e.library)) out.insert(encore_library_leaf(e.library) + "\t" + e.name);
+    return out;
 }
 
 bool encore_needs_rewrite(const Bytes &original, const RewriteSettings &S, const Findings &found, ExportSource &sys) {

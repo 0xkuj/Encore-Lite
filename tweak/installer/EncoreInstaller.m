@@ -1,23 +1,34 @@
-// EncoreInstaller: let iOS 16 download and install apps that require iOS 17 or 18.
+// EncoreInstaller: let iOS 16 download and install apps that require iOS 17 or 18, and iOS 17.0 those that require 18.
 //
 // Loaded into installd and its helpers, where the installer compares an app's minimum version with the system's, and
 // into appstored, where the App Store tells Apple which version to send. Apps from Apple are left alone. Also loaded into
 // the App Store itself, whose pages compare an app's minimum version with the system's.
 // Create /private/var/tmp/encore-installer.off to get the system's own behaviour back.
+// Built with ENCORE_SYSTEM=17, an app that works on this iOS is not replaced by a version that needs a newer one unless the
+// control app allowed it for this app within the last day (kAllowed, followed by its identifier).
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
 #include <os/log.h>
+#include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 // The newest version whose apps iOS 16 can decrypt: apps that require iOS 26 come only with newer FairPlay data.
 static NSString *const kVersion = @"18.7", *const kBuild = @"22H20";
 
+#ifndef ENCORE_SYSTEM
+#define ENCORE_SYSTEM 16
+#endif
 static BOOL enabled(void) { return access("/private/var/tmp/encore-installer.off", F_OK) != 0; }
-
+#if ENCORE_SYSTEM >= 17
+static NSString *const kAllowed = @"/private/var/tmp/encore-update.";
+static BOOL installs(void) { return enabled(); }
+#else
 // Apps from decrypt.day (tweak/store) are installed with the version spoof off.
 static BOOL installs(void) { return enabled() || access("/private/var/tmp/encore-decryptday.on", F_OK) == 0; }
+#endif
 
 static IMP hook(Class cls, const char *name, id block) {
     Method m = cls ? class_getInstanceMethod(cls, sel_registerName(name)) : NULL;
@@ -35,8 +46,41 @@ static BOOL thirdParty(id bundle) {
 // The installer also compares with 2.9.9 to recognize old Apple Watch layouts. That answer has to stay as it is.
 static BOOL watchLayoutTest(id version) { return [[version description] isEqual:@"2.9.9"]; }
 
+#if ENCORE_SYSTEM >= 17
+// Whether the app is installed in a version that works on this iOS, which a newer one would replace. What cannot be read counts as one.
+static BOOL replacesWorking(id bundle) {
+    SEL find = sel_registerName("appBundleContainerWithIdentifier:createIfNeeded:created:error:"), where = sel_registerName("containerURL");
+    Class containers = objc_getClass("MIBundleContainer");
+    if (![containers respondsToSelector:find]) return YES;
+    NSString *identifier = ((id (*)(id, SEL))objc_msgSend)(bundle, @selector(identifier));
+    id container = ((id (*)(id, SEL, id, BOOL, BOOL *, NSError **))objc_msgSend)(containers, find, identifier, NO, NULL, NULL);
+    if (!container) return NO;
+    NSURL *folder = [container respondsToSelector:where] ? ((id (*)(id, SEL))objc_msgSend)(container, where) : nil;
+    if (![folder isKindOfClass:NSURL.class]) return YES;
+    for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:folder.path error:nil]) {
+        if (![name.pathExtension isEqual:@"app"]) continue;
+        NSString *info = [[folder.path stringByAppendingPathComponent:name] stringByAppendingPathComponent:@"Info.plist"];
+        id minimum = [NSDictionary dictionaryWithContentsOfFile:info][@"MinimumOSVersion"];
+        if (![minimum isKindOfClass:NSString.class]) return YES;
+        NSArray<NSString *> *parts = [minimum componentsSeparatedByString:@"."];
+        NSInteger (^part)(NSUInteger) = ^NSInteger(NSUInteger i) { return i < parts.count ? parts[i].integerValue : 0; };
+        return [NSProcessInfo.processInfo isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion){part(0), part(1), part(2)}];
+    }
+    return NO;                          // a folder without an app: it is being installed
+}
+static BOOL kept(id bundle) {
+    struct stat st; NSString *file = [kAllowed stringByAppendingString:((id (*)(id, SEL))objc_msgSend)(bundle, @selector(identifier))];
+    if (!lstat(file.fileSystemRepresentation, &st) && S_ISREG(st.st_mode) && time(NULL) - st.st_mtime < 24 * 3600) return NO;
+    if (!replacesWorking(bundle)) return NO;
+    os_log(OS_LOG_DEFAULT, "EncoreInstaller: a working app is kept: the new version needs a newer iOS");
+    return YES;
+}
+#else
+static BOOL kept(id bundle) { return NO; }
+#endif
+
 static BOOL allow(BOOL answer, id bundle, id version, NSError *__autoreleasing *error) {
-    if (answer || watchLayoutTest(version) || !installs() || !thirdParty(bundle)) return answer;
+    if (answer || watchLayoutTest(version) || !installs() || !thirdParty(bundle) || kept(bundle)) return answer;
     if (error) *error = nil;
     return YES;
 }
@@ -96,6 +140,17 @@ static void hookInstaller(void) {
         old = hook(objc_getClass("MIExecutableBundle"), sel_getName(s), ^BOOL(id self, id signing, Error error) {
             NSError *why = nil;
             if (((BOOL (*)(id, SEL, id, Error))old)(self, s, signing, &why)) return YES;
+            if (error) *error = why;
+            if (why.code != 81 || ![why.domain isEqual:@"MIInstallerErrorDomain"]) return NO;
+            return leftBehind(self) ? allow(NO, self, nil, error) : NO;
+        });
+    }
+    {   // The same on iOS 17, which also says for whom. Passed on as it is, whatever it is.
+        SEL s = sel_registerName("hasNoConflictsWithOtherInstalledEntitiesForSigningInfo:forPersona:error:");
+        __block IMP old = NULL;
+        old = hook(objc_getClass("MIExecutableBundle"), sel_getName(s), ^BOOL(id self, id signing, uintptr_t persona, Error error) {
+            NSError *why = nil;
+            if (((BOOL (*)(id, SEL, id, uintptr_t, Error))old)(self, s, signing, persona, &why)) return YES;
             if (error) *error = why;
             if (why.code != 81 || ![why.domain isEqual:@"MIInstallerErrorDomain"]) return NO;
             return leftBehind(self) ? allow(NO, self, nil, error) : NO;
@@ -177,7 +232,9 @@ __attribute__((constructor)) static void start(void) {
         return;
     }
     @autoreleasepool {
-        if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion != 16) return;
+        // iOS 17.0 has the same methods with the same types, except the one about conflicts, which hook() then leaves out.
+        const NSInteger major = NSProcessInfo.processInfo.operatingSystemVersion.majorVersion;
+        if (major != 16 && major != 17) return;
         hookInstaller();
         if (!strcmp(getprogname(), "appstored")) hookStore();
         os_log(OS_LOG_DEFAULT, "EncoreInstaller: loaded in %{public}s", getprogname());

@@ -34,6 +34,7 @@ private func original(_ table: WitnessTable) -> Original? {
 // ChatGPT's message field takes whatever height it is offered once the composer has two rows. iOS 16 measures the composer
 // without a height and then offers it that result, to which the composer adds the row of buttons again: 96, 144, 192 points.
 // The field ended up four times as high as its text, over the top of the composer and behind the keyboard.
+// The names are without type parameters: this one is generic over its model.
 private let fittedViews: Set<String> = ["ChatGPTMessageInput.MessageInputUITextViewRepresentable"]
 
 private func track(_ table: WitnessTable, controller: Bool, fitted: Bool = false) {
@@ -109,7 +110,7 @@ extension UIViewRepresentable {
     private static func originalMake(view: _GraphValue<Self>, inputs: _ViewInputs) -> _ViewOutputs
     @_silgen_name("encoreTrackedViewMake")
     public static func encoreMake(view: _GraphValue<Self>, inputs: _ViewInputs) -> _ViewOutputs {
-        track(table, controller: false, fitted: fittedViews.contains(String(reflecting: Self.self)))
+        track(table, controller: false, fitted: fittedViews.contains(String(String(reflecting: Self.self).prefix { $0 != "<" })))
         return originalMake(view: view, inputs: inputs)
     }
 

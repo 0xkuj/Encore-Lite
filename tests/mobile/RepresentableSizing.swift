@@ -13,8 +13,9 @@ private var content: CGFloat = 48
     return CGSize(width: width, height: height)     // fills what it is offered
 }
 
-// The module and type have the app's names, which is what the fix goes by.
-struct MessageInputUITextViewRepresentable: UIViewRepresentable {
+// The module and type have the app's names, which is what the fix goes by. The app's type is generic too.
+struct Model {}
+struct MessageInputUITextViewRepresentable<ViewModel>: UIViewRepresentable {
     func makeUIView(context: Context) -> UIView { UIView() }
     func updateUIView(_ view: UIView, context: Context) {}
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIView, context: Context) -> CGSize? { answer(proposal) }
@@ -37,11 +38,11 @@ struct OtherField: UIViewRepresentable {
             if got != wanted { exit(1) }
         }
         for offered: CGFloat in [48, 96, 144, 192, 500] {
-            expect(height(MessageInputUITextViewRepresentable(), offered: offered), 48, "field offered \(offered)")
+            expect(height(MessageInputUITextViewRepresentable<Model>(), offered: offered), 48, "field offered \(offered)")
         }
         expect(height(OtherField(), offered: 144), 144, "another view still fills")
         content = 400
-        expect(height(MessageInputUITextViewRepresentable(), offered: 144), 144, "long text stays within the offer")
-        expect(height(MessageInputUITextViewRepresentable(), offered: 500), 400, "long text grows")
+        expect(height(MessageInputUITextViewRepresentable<Model>(), offered: 144), 144, "long text stays within the offer")
+        expect(height(MessageInputUITextViewRepresentable<Model>(), offered: 500), 400, "long text grows")
     }
 }

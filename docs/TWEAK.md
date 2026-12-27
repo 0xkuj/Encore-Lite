@@ -58,6 +58,12 @@ The log is `/var/log/encore-patch.log`; originals are in `/var/lib/encore-lite` 
 `/var/root/Library/encore-lite`). Removing the package restores every app it
 adapted.
 
+launchd starts `encore-patch auto` for whatever is written anywhere below `/var/containers/Bundle/Application`, not only for a new app. RootHide's
+folder is in there, with this log and the state folder, and whatever other tweaks write. So a run compares the installed apps with what the last whole
+run saw (`seen` in the state folder) and ends without writing anything when nothing is new. What failed is tried again after half an hour. Before
+0.5.3, a run that could not begin started the next one by logging that, every ten seconds. A state folder that is a link to nowhere, or a file, is
+renamed to `encore-lite.broken` and made anew; the log says where the link led (issue 110). `tweak/tests/state.py` checks both.
+
 When the package is updated, `encore-patch auto` also brings the apps up to date that an older version adapted. A name the older library
 lacked was bound to nothing in them, so they would never see what the new one adds. They are rewritten from the files on the phone,
 without decrypting them again, in a few seconds each, and stay as they were if anything fails. An app that was adapted from a Mac against `EncoreApps16` stops working then, because the library belongs to the package.

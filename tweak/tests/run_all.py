@@ -26,6 +26,7 @@ def main():
             ('update', ['update.py', '--old', old]), ('update-embed', ['update.py', '--old', old, '--embed'])]
     jobs = [('localization', ['localization.py']), ('waiting', ['waiting.py']), ('instructions', ['instructions.py']), ('metallib', ['parity_metallib.py'])]
     jobs.append(('firmware', ['firmware.py']))
+    jobs.append(('state', ['state.py']))
     jobs.append(('iOS 17', ['system17.py']))
     jobs += [('classic ' + app, ['classic_fixups.py', str(HERE.parents[1] / 'local/rewrite' / app / 'decrypted')])
              for app in ('com.airbnb.app', 'com.ubercab.UberClient', 'com.duolingo.DuolingoMobile', 'com.getdropbox.Dropbox')]

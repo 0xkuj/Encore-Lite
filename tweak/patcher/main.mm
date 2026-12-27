@@ -32,6 +32,7 @@
 #include <sys/file.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
+#include <sys/sysctl.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -68,8 +69,15 @@ extern "C" int proc_pidpath(int, void *, uint32_t);
 #endif
 static const bool kEmbeds = ENCORE_JAILBREAK != ENCORE_ROOTFUL;
 
+// iOS's own folders. The tests on a Mac have theirs elsewhere (tweak/tests/state.py).
+static NSString *onPhone(NSString *path) {
+#if TARGET_OS_OSX
+    if (const char *root = getenv("ENCORE_TEST_ROOT")) return [@(root) stringByAppendingString:path];
+#endif
+    return path;
+}
 static NSString *jailbreakRoot() {
-    if (ENCORE_JAILBREAK == ENCORE_ROOTFUL) return @"";
+    if (ENCORE_JAILBREAK == ENCORE_ROOTFUL) return onPhone(@"");
     if (ENCORE_JAILBREAK == ENCORE_ROOTLESS) return @"/var/jb";
     static NSString *root = [] {
         char path[4096] = {0}; NSString *own = proc_pidpath(getpid(), path, sizeof path) > 0 ? @(path) : @"", *below = @"/usr/bin/encore-patch";
@@ -105,12 +113,12 @@ static NSString *const kEmbeddedShort = @"Frameworks/e";                   // a 
 static const uint64_t kHeaderLimit = 16384;                                // of a program: iOS 16 refuses longer ones with EBADEXEC on some phones
 static NSString *sEmbedded = kEmbedded;                                    // where rewriteApp has apps load them from; exportApp uses the short folder
 static NSString *const kMarkers = @"encore27/show-jailbreak";              // next to EncoreApps16 (shims/mobile/JailbreakHiding.m)
-static NSString *const kWork = @"/private/var/tmp";
-static NSString *const kApps = @"/var/containers/Bundle/Application";
-static NSString *const kLaunchState = @"/private/var/tmp/encore-launch.plist";    // read by EncoreLaunch in SpringBoard: launch/Waiting.h
+static NSString *const kWork = onPhone(@"/private/var/tmp");
+static NSString *const kApps = onPhone(@"/var/containers/Bundle/Application");
+static NSString *const kLaunchState = onPhone(@"/private/var/tmp/encore-launch.plist");    // read by EncoreLaunch in SpringBoard: launch/Waiting.h
 // The control app (tweak/app/EncoreLite.m) asks for something by leaving a file here, named after the app (serveRequests). launchd
 // starts this program when one appears.
-static NSString *const kChoices = @"/private/var/tmp/encore-choices";
+static NSString *const kChoices = onPhone(@"/private/var/tmp/encore-choices");
 static NSString *const kLog = jailbreakPath(@"/var/log/encore-patch.log");              // where launchd puts what `auto` says
 static bool sAuto = false;
 
@@ -563,7 +571,7 @@ static NSDictionary *recordOf(NSString *identifier) { return [NSDictionary dicti
 
 // A file for each app that waits, created by the control app before it installs the app. It has the path of the copy that is being
 // replaced, if there is one: that copy does not wait. launch/Waiting.h reads it too.
-static NSString *waitingMark(NSString *identifier) { return [@"/private/var/tmp/encore-decrypted" stringByAppendingPathComponent:identifier]; }
+static NSString *waitingMark(NSString *identifier) { return [onPhone(@"/private/var/tmp/encore-decrypted") stringByAppendingPathComponent:identifier]; }
 static bool marked(NSString *identifier, NSString *path) {
     NSString *replaced = [NSString stringWithContentsOfFile:waitingMark(identifier) encoding:NSUTF8StringEncoding error:nil];
     return replaced && ![replaced.stringByStandardizingPath isEqual:path.stringByStandardizingPath];
@@ -634,7 +642,9 @@ static App findApp(NSString *identifier) {
 }
 static void remove(NSString *path) { [NSFileManager.defaultManager removeItemAtPath:path error:nil]; }
 static void makeFolder(NSString *path) {
-    if (![NSFileManager.defaultManager createDirectoryAtPath:path withIntermediateDirectories:YES attributes:nil error:nil]) fail(@"cannot create %@", path);
+    NSError *error;
+    if (![NSFileManager.defaultManager createDirectoryAtPath:path withIntermediateDirectories:YES attributes:nil error:&error])
+        fail(@"cannot create %@: %@", path, [error.userInfo[NSUnderlyingErrorKey] localizedDescription] ?: error.localizedDescription);
 }
 // The app and its extensions.
 static void stopApp(const App &a) {
@@ -1006,7 +1016,7 @@ static void patchApp(const App &a, bool settle = false) {
 // An IPA of an app that runs without this package: decrypted, rewritten, with the libraries in it. They are in Frameworks/e, here a real folder:
 // not every tool that signs IPAs keeps links. What only the package can do is missing there: the function hooks need a jailbreak (without them
 // some apps end, see shims/mobile/HookNotice.c), and so do EncoreCellular and the widgets' memory limit.
-static NSString *const kExports = @"/private/var/tmp/encore-exports";      // the control app shares the file from here, and removes it
+static NSString *const kExports = onPhone(@"/private/var/tmp/encore-exports");      // the control app shares the file from here, and removes it
 static NSString *const kUIKit = jailbreakPath(@"/Library/MobileSubstrate/DynamicLibraries/EncoreUIKit16.dylib");
 
 // Only what the app itself had. What signingFor adds is for jailbreaks: TrollStore refuses some of it, and no certificate has it.
@@ -1559,18 +1569,21 @@ static void noteVersions() {
     if (![all isEqual:old]) tell(file, all);
 }
 // What is in the folders of the apps: an app can also arrive in a folder that is there already, which kApps itself does not tell.
-// `arriving`: one of them, not older than half an hour, has an app without its program.
-static std::map<std::string, std::pair<time_t, long>> appFolders(bool &arriving) {
-    std::map<std::string, std::pair<time_t, long>> out; arriving = false; NSFileManager *fm = NSFileManager.defaultManager;
+// `arriving`: one of them, not older than half an hour, has an app without its program. Noted for each, so that the program's arrival is a change.
+struct Folder { time_t seconds; long nanoseconds; bool waits; bool operator==(const Folder &o) const { return seconds == o.seconds && nanoseconds == o.nanoseconds && waits == o.waits; } };
+typedef std::map<std::string, Folder> Folders;
+static Folders appFolders(bool &arriving) {
+    Folders out; arriving = false; NSFileManager *fm = NSFileManager.defaultManager;
     for (NSString *uuid in [fm contentsOfDirectoryAtPath:kApps error:nil]) @autoreleasepool {
+        if ([uuid hasPrefix:@"."]) continue;            // RootHide's own folder is one of them
         NSString *folder = [kApps stringByAppendingPathComponent:uuid]; struct stat st;
         if (stat(folder.fileSystemRepresentation, &st)) continue;
-        out[uuid.UTF8String] = {st.st_mtimespec.tv_sec, st.st_mtimespec.tv_nsec};
+        Folder &one = out[uuid.UTF8String] = {st.st_mtimespec.tv_sec, st.st_mtimespec.tv_nsec, false};
         if (time(nullptr) - st.st_mtime > 1800) continue;
         for (NSString *n in [fm contentsOfDirectoryAtPath:folder error:nil]) {
             if (![n.pathExtension isEqual:@"app"]) continue;
             NSString *path = [folder stringByAppendingPathComponent:n], *program = text(infoOf(path)[@"CFBundleExecutable"]);
-            if (!program.length || access([path stringByAppendingPathComponent:program].fileSystemRepresentation, F_OK)) arriving = true;
+            if (!program.length || access([path stringByAppendingPathComponent:program].fileSystemRepresentation, F_OK)) one.waits = arriving = true;
         }
     }
     return out;
@@ -1671,7 +1684,6 @@ public:
     NewApps() : thread([this] { watch(); }) {}
     ~NewApps() { stop = true; thread.join(); }
 };
-typedef std::map<std::string, std::pair<time_t, long>> Folders;
 // On iOS 17 the files of a new app can follow long after its folder, or come in a folder that is there already, and launchd does not start this
 // again for them. Waits for such an app, but not forever. Says whether something changed since `before`, which the last pass may have missed.
 static bool moreArrives(const Folders &before) {
@@ -1682,8 +1694,62 @@ static bool moreArrives(const Folders &before) {
     }
     return true;
 }
+
+// launchd starts `auto` for whatever is written anywhere below kApps, not only for a new app. RootHide's folder is in there, with our log and
+// kState, so each run was the reason for the next, every ten seconds without an end (issue 110: 92 times). A run that has nothing new to look at
+// therefore ends before it writes anything. This is what there is to look at, a line for each thing.
+static std::string installedState() {
+    char session[64] = {0}; size_t size = sizeof session - 1; struct stat st;
+    sysctlbyname("kern.bootsessionuuid", session, &size, nullptr, 0);           // the jailbreak may have moved, and has to be noted in the apps again
+    std::ostringstream out; out << session << ' ' << jailbreakRoot().UTF8String << ' ' << manualUpdates() << '\n';
+    auto note = [&](NSString *path) {
+        if (stat(path.fileSystemRepresentation, &st)) out << " -";
+        else out << ' ' << st.st_ino << ' ' << st.st_mtimespec.tv_sec << '.' << st.st_mtimespec.tv_nsec;
+    };
+    // dpkg gives every version of the package the same dates, but not this one.
+    if (!stat(NSBundle.mainBundle.executablePath.fileSystemRepresentation, &st)) out << st.st_ino << ' ' << st.st_ctimespec.tv_sec << '.' << st.st_ctimespec.tv_nsec << '\n';
+    NSFileManager *fm = NSFileManager.defaultManager;
+    for (NSString *uuid in [[fm contentsOfDirectoryAtPath:kApps error:nil] sortedArrayUsingSelector:@selector(compare:)]) @autoreleasepool {
+        if ([uuid hasPrefix:@"."]) continue;
+        NSString *folder = [kApps stringByAppendingPathComponent:uuid]; out << uuid.UTF8String; note(folder);
+        for (NSString *n in [[fm contentsOfDirectoryAtPath:folder error:nil] sortedArrayUsingSelector:@selector(compare:)]) {
+            if (![n.pathExtension isEqual:@"app"]) continue;
+            NSString *path = [folder stringByAppendingPathComponent:n], *program = text(infoOf(path)[@"CFBundleExecutable"]);
+            note(path); note([path stringByAppendingPathComponent:@"Info.plist"]);
+            if (program.length) note([path stringByAppendingPathComponent:program]); else out << " -";
+        }
+        out << '\n';
+    }
+    return out.str();
+}
+// `seen`: when the last whole run began, and what it had looked at when it ended. Not there while one is at work, or if it was cut off.
+static void noteSeen(time_t began, const std::string &state) {
+    std::ofstream(statePath(@"seen").fileSystemRepresentation, std::ios::trunc) << began << '\n' << state;
+}
+static bool nothingNew() {
+    struct stat st; time_t began = 0; std::string line;
+    // Without a list the control app is waiting for one, and without the folder of requests it cannot ask.
+    if (access(statePath(@"status.plist").fileSystemRepresentation, F_OK) || lstat(kChoices.fileSystemRepresentation, &st) || !S_ISDIR(st.st_mode) || requests().count) return false;
+    std::ifstream in(statePath(@"seen").fileSystemRepresentation);
+    if (!in || !std::getline(in, line) || !(began = (time_t)atoll(line.c_str()))) return false;
+    const time_t age = time(nullptr) - began;
+    if (age < 0 || age > 1700) return false;            // the run of every half hour, which also tries again what failed
+    std::ostringstream rest; rest << in.rdbuf();
+    return rest.str() == installedState();
+}
+// For the same reason a run that cannot even begin says why only once.
+static bool saidLast(const std::string &message) {
+    std::ifstream in(kLog.fileSystemRepresentation, std::ios::binary | std::ios::ate); if (!in) return false;
+    const std::streamoff size = in.tellg(), length = (std::streamoff)message.size();
+    if (size < length) return false;
+    std::string end(message.size(), 0); in.seekg(size - length); in.read(&end[0], length);
+    return in && end == message;
+}
+
 static int automatic() {
     sAuto = true;
+    const time_t began = time(nullptr); std::string state;
+    unlink(statePath(@"seen").fileSystemRepresentation);
     for (int fd : {1, 2}) if (int flags = fcntl(fd, F_GETFL); flags >= 0) (void)fcntl(fd, F_SETFL, flags | O_APPEND);
     if (!ownChoices()) say(@"%@ cannot be used: %s", kChoices, strerror(errno));      // launchd watches it, the control app writes there
     // At once, so that nobody opens an app before the first pass looks at it: after an installation of the package there is no list.
@@ -1691,10 +1757,12 @@ static int automatic() {
     // launchd forgets what changes while this runs. So look once more after the last pass, which may end with a notification.
     for (;;) {
         struct timespec seen; bool manual, arriving; const Folders folders = kSystem->arriveLate ? appFolders(arriving) : Folders();
-        { NewApps watcher; do { seen = appsChanged(); manual = manualUpdates(); } while (automaticPass()); }
+        { NewApps watcher; do { seen = appsChanged(); manual = manualUpdates(); state = installedState(); } while (automaticPass()); }
         const struct timespec now = appsChanged();
         if (requests().count || manual != manualUpdates() || now.tv_sec != seen.tv_sec || now.tv_nsec != seen.tv_nsec) continue;
-        if (!kSystem->arriveLate || !moreArrives(folders)) return 0;
+        if (kSystem->arriveLate && moreArrives(folders)) continue;
+        noteSeen(began, state);             // as it was before the last pass: what changed since is looked at by the run that is started for it
+        return 0;
     }
 }
 
@@ -1709,8 +1777,26 @@ static int restoreAll() {
 
 // There are no libraries for other versions, and an app adapted with none would not open. Restoring works everywhere: after an update of iOS, too.
 static void needsSystem() { if (!ELSystemHere()) fail(@"this version of iOS is not supported"); }
+// kState was a link to nowhere on a phone with RootHide (issue 110): nothing could be written, and the control app looked for apps for ever.
+// What is in its place and leads to no folder is kept under another name. A link to a folder is fine.
+static void ownState() {
+    const char *path = kState.fileSystemRepresentation; struct stat st;
+    if (!lstat(path, &st) && !S_ISDIR(st.st_mode)) {
+        const bool leads = !stat(path, &st);
+        if (leads ? !S_ISDIR(st.st_mode) : errno == ENOENT || errno == ENOTDIR || errno == ELOOP) {
+            NSString *aside = [kState stringByAppendingString:@".broken"];
+            for (int i = 2; !lstat(aside.fileSystemRepresentation, &st); i++) aside = [kState stringByAppendingFormat:@".broken-%d", i];
+            char to[4096] = {0}; if (readlink(path, to, sizeof to - 1) < 0) to[0] = 0;
+            if (rename(path, aside.fileSystemRepresentation)) fail(@"%@ is not a folder and cannot be moved: %s", kState, strerror(errno));
+            say(@"%@ was not a folder%s%s: it is %@ now", kState, to[0] ? " but a link to " : "", to, aside.lastPathComponent);
+        }
+    }
+    makeFolder(kState);
+    // The control app (mobile) reads records; originals stay 0700.
+    if (!stat(path, &st) && (st.st_mode & 07777) != 0755) chmod(path, 0755);
+}
 static int lockState() {                    // one run at a time
-    makeFolder(kState); chmod(kState.fileSystemRepresentation, 0755);   // the control app (mobile) reads records; originals stay 0700
+    ownState();
     int fd = open([kState stringByAppendingPathComponent:@"lock"].fileSystemRepresentation, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
     if (fd < 0 || flock(fd, LOCK_EX)) fail(@"cannot lock %@ (run as root)", kState);
     return fd;
@@ -1782,7 +1868,7 @@ int main(int argc, char **argv) {
             if ([command isEqual:@"restore"] && argc == 3) { int l = lockState(); restoreApp(args[2]); setSkipped(args[2], true); close(l); return 0; }
             if ([command isEqual:@"restore-all"] && argc == 2) { int l = lockState(), r = restoreAll(); close(l); return r; }
             if ([command isEqual:@"one"] && argc == 5) return one(args[2], args[3], args[4]);          // for auto, which has the lock
-            if ([command isEqual:@"auto"] && argc == 2) { needsSystem(); stayAlive(); int l = lockState(), r = automatic(); close(l); return r; }
+            if ([command isEqual:@"auto"] && argc == 2) { needsSystem(); if (nothingNew()) return 0; stayAlive(); int l = lockState(), r = automatic(); close(l); return r; }
             if ([command isEqual:@"network"] && argc <= 3) return allowNetwork(argc == 3 && [args[2] isEqual:@"always"]);
             if ([command isEqual:@"metallib"] && argc == 4) {
                 MetallibResult r = retarget(args[2]);
@@ -1830,7 +1916,8 @@ int main(int argc, char **argv) {
                 return 0;
             }
         } catch (const std::exception &e) {
-            fprintf(stderr, "encore-patch: %s\n", e.what());
+            const std::string message = std::string("encore-patch: ") + e.what() + "\n";
+            if (![command isEqual:@"auto"] || !saidLast(message)) fputs(message.c_str(), stderr);
             return 1;
         }
         fprintf(stderr, "usage: encore-patch list | patch <bundle id> | restore <bundle id> | export <bundle id> | auto\n");

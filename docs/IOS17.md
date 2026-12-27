@@ -11,17 +11,17 @@ It needs ElleKit 1.2 or later, AppSync Unified, ldid and launchctl. SpringBoard 
 
 ## Tested
 
-With the separate package, up to 0.4.15. The shared package has not run on iOS 17 yet.
+The shared package has run on iOS 17.0 only; the other rows are from the separate package before it.
 
 | System | Device | |
 |---|---|---|
-| iOS 17.0 | iPhone 12 mini, Dopamine | ChatGPT, Claude, Gemini, Google Meet, Life Time, Muse, Perplexity and Slack open |
+| iOS 17.0 | iPhone 12 mini, Dopamine | 0.5.0 patched 21 apps by itself; ACS Pro, ChatGPT, Chrome, Claude, Dropbox, eBay, FlashScore, Gemini, Gmail, Google Calendar, Google Meet, Google Translate, Jira, Life Time, LinkedIn, Mastodon, Muse, Perplexity and Slack open |
 | iOS 17.1.1 | iPhone 15 Pro, Dopamine | 0.4.11 installs and patches ChatGPT, Claude, FlashScore, Google Calendar, Grok, Mastodon, Muse, Perplexity and Shazam; what 0.4.11 fixes was tested on 17.0 only |
 | iOS 17.2.1 | iPhone 15 Pro Max, RootHide | Claude opens with 0.4.12; nothing else was reported |
 | iOS 17.2 to 17.3.1, rootless | none | never ran |
 | iOS 17.3, 17.3.1 | none | the library is built from the system's exports, and never ran with 0.4.12 |
 
-That an app opens does not say that all of it works. Known problems: Airalo ends itself in its payment library, ChatGPT's widget exceeds
+That an app opens does not say that all of it works. Known problems: Airalo ends itself in its payment library, PayPal in its own security code, ChatGPT's widget exceeds
 the memory limit, and features that need a whole framework of iOS 18, such as Vision's new requests, are not there.
 Apps that require iOS 26 cannot run.
 

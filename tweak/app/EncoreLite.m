@@ -1129,6 +1129,7 @@ static NSString *const kClear = @"logs";    // a request without an app
 - (void)switched {
     NSString *error = setSwitch(kOffFile, _switch.on);
     if (error) { [_switch setOn:reportsNewer() animated:YES]; [self tell:EL(@"error.setting") because:error]; }
+    if (_switch.on) [NewerVersions.shared load:NO];
     [self.tableView reloadData];
 }
 - (void)showDecryptDay {

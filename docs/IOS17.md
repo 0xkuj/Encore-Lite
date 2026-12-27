@@ -39,7 +39,7 @@ the separate package before them:
 | iOS 17.1.1 | iPhone 15 Pro, Dopamine | 0.4.11 installs and patches ChatGPT, Claude, FlashScore, Google Calendar, Grok, Mastodon, Muse, Perplexity and Shazam; what 0.4.11 fixes was tested on 17.0 only |
 | iOS 17.2.1 | iPhone 15 Pro Max, RootHide | Claude opens with 0.4.12; nothing else was reported |
 
-Not tested with 0.5.0: any real iPhone, decrypting what the App Store delivers (a virtual iPhone cannot), decrypt.day downloads, TestFlight, and the
+0.5.0 also runs on an iPhone X with iOS 16.7. Not tested with it: any real iPhone with iOS 17, decrypting what the App Store delivers (a virtual iPhone cannot), decrypt.day downloads, TestFlight, and the
 App Store's pages without their "Requires iOS" banner. The last three ran on iOS 16 only so far.
 
 That an app opens does not say that all of it works. Known problems: Airalo ends itself in its payment library, PayPal in its own security code, ChatGPT's widget exceeds

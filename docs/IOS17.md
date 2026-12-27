@@ -67,9 +67,6 @@ the memory limit, Buffer's widget ends in SwiftUI, and features that need a whol
 - **Not every fix for iOS 16 belongs here.** `SymbolTransforms.m` must stay out: iOS 17 applies the transform itself, and icons come out moved
   or blank with it. `OpusAudio.m`, `SceneIdentifier.m`, `DataSourceInvalidation.m`, `WeakReferences.c` and `missing/runtime/ClassNames.cpp`
   repair what iOS 17.0 does right by itself.
-- **The control app gets permission for the network.** iPhones made for mainland China ask for each app, but may not ask for one that a
-  jailbreak installed. `encore-patch network` allows it once, on those iPhones only; `encore-patch network always` does it on any.
-  This has not been tried on such an iPhone.
 
 ## Building it
 

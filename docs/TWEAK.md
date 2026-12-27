@@ -64,6 +64,13 @@ run saw (`seen` in the state folder) and ends without writing anything when noth
 0.5.3, a run that could not begin started the next one by logging that, every ten seconds. A state folder that is a link to nowhere, or a file, is
 renamed to `encore-lite.broken` and made anew; the log says where the link led (issue 110). `tweak/tests/state.py` checks both.
 
+iOS keeps for each app whether it may use Wi-Fi and mobile data, in `/var/preferences/com.apple.networkextension.plist` (`WiFiBehavior` and
+`CellularBehavior`: 1 is no, 2 is yes). iPhones made for mainland China, and perhaps others, start with no and ask when an app is opened, but not
+for one a jailbreak installed: the control app could not reach the App Store. iOS also forgets the answer whenever the app is registered again, as
+every update of the package does. Since 0.5.4 the control app allows itself both when it is first opened after that, on every iPhone. What is chosen
+in Settings later stays. Export Logs says what is allowed. Tried by blocking mobile data on an iPhone X with iOS 16.7; an iPhone that starts with no
+was not at hand.
+
 When the package is updated, `encore-patch auto` also brings the apps up to date that an older version adapted. A name the older library
 lacked was bound to nothing in them, so they would never see what the new one adds. They are rewritten from the files on the phone,
 without decrypting them again, in a few seconds each, and stay as they were if anything fails. An app that was adapted from a Mac against `EncoreApps16` stops working then, because the library belongs to the package.

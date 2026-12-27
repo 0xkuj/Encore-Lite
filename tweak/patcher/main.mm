@@ -1819,32 +1819,6 @@ static int needs(NSString *only) {
     return 0;
 }
 
-// iPhones made for mainland China ask for each app whether it may use Wi-Fi and mobile data, and never ask for one a jailbreak installed:
-// the control app could not reach the App Store. This is the answer "WLAN & Cellular", given once, for the control app alone: what is chosen
-// in Settings later stays. (As in TrollStore. It takes the entitlement com.apple.CommCenter.fine-grained: data-allowed-write.)
-static int allowNetwork(bool always) {
-    if (!kSystem->asksForNetwork) return 0;
-    NSString *done = statePath(@"network-allowed");
-    if (!always) {
-        if (!access(done.fileSystemRepresentation, F_OK)) return 0;
-        auto ask = (CFTypeRef (*)(CFStringRef))dlsym(dlopen("/usr/lib/libMobileGestalt.dylib", RTLD_LAZY), "MGCopyAnswer");
-        id region = ask ? (__bridge_transfer id)ask(CFSTR("RegionCode")) : nil;
-        if ([region isKindOfClass:NSString.class] && ![region isEqual:@"CH"]) return 0;
-    }
-    void *telephony = dlopen("/System/Library/Frameworks/CoreTelephony.framework/CoreTelephony", RTLD_LAZY);
-    auto connect = (CFTypeRef (*)(CFAllocatorRef, void *, void *))dlsym(telephony, "_CTServerConnectionCreate");
-    auto allow = (int64_t (*)(CFTypeRef, CFStringRef, CFDictionaryRef))dlsym(telephony, "_CTServerConnectionSetCellularUsagePolicy");
-    CFTypeRef server = connect && allow ? connect(NULL, NULL, NULL) : NULL;
-    if (!server) fail(@"this iOS has no permission for the network to give");
-    int64_t error = allow(server, CFSTR("dev.px86.encorelite"), (__bridge CFDictionaryRef)@{
-        @"kCTCellularDataUsagePolicy": @"kCTCellularDataUsagePolicyAlwaysAllow", @"kCTWiFiDataUsagePolicy": @"kCTCellularDataUsagePolicyAlwaysAllow"});
-    CFRelease(server);
-    if (error) fail(@"Encore Lite was not allowed to use the network: %llx", error);
-    [NSFileManager.defaultManager createFileAtPath:done contents:nil attributes:nil];
-    say(@"Encore Lite may use Wi-Fi and mobile data");
-    return 0;
-}
-
 int main(int argc, char **argv) {
     @autoreleasepool {
         NSArray<NSString *> *args = NSProcessInfo.processInfo.arguments; (void)argv;
@@ -1869,7 +1843,6 @@ int main(int argc, char **argv) {
             if ([command isEqual:@"restore-all"] && argc == 2) { int l = lockState(), r = restoreAll(); close(l); return r; }
             if ([command isEqual:@"one"] && argc == 5) return one(args[2], args[3], args[4]);          // for auto, which has the lock
             if ([command isEqual:@"auto"] && argc == 2) { needsSystem(); if (nothingNew()) return 0; stayAlive(); int l = lockState(), r = automatic(); close(l); return r; }
-            if ([command isEqual:@"network"] && argc <= 3) return allowNetwork(argc == 3 && [args[2] isEqual:@"always"]);
             if ([command isEqual:@"metallib"] && argc == 4) {
                 MetallibResult r = retarget(args[2]);
                 say(@"%d converted, %d left", r.converted, r.failed); for (auto &w : r.reasons) say(@"  %s", w.c_str());

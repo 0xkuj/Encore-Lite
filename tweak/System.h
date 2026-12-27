@@ -15,7 +15,6 @@ typedef struct {
     bool uikit;                             // EncoreUIKit16 is for it
     bool packs;                             // its library has the runtime functions that know parameter packs: exported apps call them there
     bool arriveLate;                        // an app's files can follow long after its folder, of which launchd says nothing
-    bool asksForNetwork;                    // the control app has to be allowed to use the network (allowNetwork in patcher/main.mm)
 } ELSystem;
 
 #include "ios16/system.h"

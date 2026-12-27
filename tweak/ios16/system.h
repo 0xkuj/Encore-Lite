@@ -9,5 +9,5 @@ static const char *const kProvided16[] = {
 static const ELSystem kSystem16 = {
     .major = 16, .newestMinor = -1, .byMinor = false,
     .provided = kProvided16, .providedCount = sizeof kProvided16 / sizeof *kProvided16,
-    .runtimeHooks = "", .fromOriginals = false, .uikit = true, .packs = true, .arriveLate = false, .asksForNetwork = false,
+    .runtimeHooks = "", .fromOriginals = false, .uikit = true, .packs = true, .arriveLate = false,
 };

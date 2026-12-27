@@ -10,5 +10,5 @@ static const ELSystem kSystem17 = {
     // The section iOS 17's Swift reads an app's own conformance lookups from (newerHooks in ../patcher/rewrite.cpp).
     .runtimeHooks = "__swift59_hooks",
     // A patched app no longer says what the names were that nothing had, so what the library of a new version has for them would not be found.
-    .fromOriginals = true, .uikit = false, .packs = false, .arriveLate = true, .asksForNetwork = true,
+    .fromOriginals = true, .uikit = false, .packs = false, .arriveLate = true,
 };

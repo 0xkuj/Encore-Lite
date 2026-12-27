@@ -5,7 +5,7 @@ PATH="@ROOT@/usr/bin:@ROOT@/bin:@ROOT@/usr/sbin:@ROOT@/sbin:$PATH"
 [ "$1" = configure ] || [ "$1" = triggered ] || exit 0
 mkdir -p @ROOT@/var/log
 # An app that failed three times is left alone. This version may do better.
-rm -f @STATE@/failures.plist
+rm -f @STATE@/failures.plist @STATE@/network-allowed        # the second is of 0.5.3 and before
 # EncoreCellular is only for iOS 16: iOS 17 keeps its connection.
 case "$(uname -r)" in 22.*) more=CommCenter ;; *) more= ;; esac
 for name in installd appstored AppStore TestFlight $more installcoordinationd com.apple.MobileInstallationHelperService; do
@@ -17,8 +17,6 @@ for job in dev.encore.widget-memory dev.encore.patch; do
 done
 # Put the Encore Lite control app on the Home Screen.
 uicache -p "@ROOT@/Applications/EncoreLite.app" 2>/dev/null || uicache -a 2>/dev/null
-# iPhones made for mainland China ask for each app, but not for one a jailbreak installed.
-encore-patch network >/dev/null 2>&1 || true
 # SpringBoard loads EncoreLaunch when it starts: have Sileo offer to restart it.
 if [ -n "$CYDIA" ]; then
     set -- $CYDIA

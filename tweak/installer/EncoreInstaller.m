@@ -4,10 +4,11 @@
 // into appstored, where the App Store tells Apple which version to send. Apps from Apple are left alone. Also loaded into
 // the App Store and TestFlight for their local compatibility checks.
 // Create /private/var/tmp/encore-installer.off to get the system's own behaviour back.
-// Built with ENCORE_SYSTEM=17, an app that works on this iOS is not replaced by a version that needs a newer one unless the
-// control app allowed it for this app within the last day (kAllowed, followed by its identifier).
+// On iOS 17 an app that works is not replaced by a version that needs a newer one unless the control app allowed it for this app within the
+// last day (kAllowed, followed by its identifier). What comes from decrypt.day, and what is done in the App Store and TestFlight, is for iOS 16.
 #import "../AppleApps.h"
 #import "../DecryptDayMode.h"
+#import "../System.h"
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
 #include <errno.h>
@@ -21,30 +22,23 @@
 // The newest version whose apps iOS 16 can decrypt: apps that require iOS 26 come only with newer FairPlay data.
 static NSString *const kVersion = @"18.7", *const kBuild = @"22H20";
 
-#ifndef ENCORE_SYSTEM
-#define ENCORE_SYSTEM 16
-#endif
 static BOOL enabled(void) { return access("/private/var/tmp/encore-installer.off", F_OK) != 0; }
-#if ENCORE_SYSTEM >= 17
+static BOOL system17(void) { static int system; if (!system) system = ELSystem(); return system == 17; }
 static NSString *const kAllowed = @"/private/var/tmp/encore-update.";
-static BOOL installs(void) { return enabled(); }
-static NSString *storeVersion(void) { return enabled() ? kVersion : nil; }
-static NSString *storeBuild(void) { return enabled() ? kBuild : nil; }
-static NSString *pageVersion(void) { return storeVersion(); }
-#else
 // Those come from decrypt.day, once the App Store offers them.
 static NSString *const kNewestVersion = @"27.2", *const kNewestBuild = @"24B156";
+static ELDecryptDayMode decryptDay(void) { return system17() ? ELDecryptDayOff : ELDecryptDay(); }
+
 // Apps from decrypt.day (tweak/store) are installed with the version spoof off.
-static BOOL installs(void) { return enabled() || ELDecryptDay() != ELDecryptDayOff; }
+static BOOL installs(void) { return enabled() || decryptDay() != ELDecryptDayOff; }
 
 // What Apple is told when an app is asked for, nil for the truth. If only the newest apps come from decrypt.day, the others come from Apple, which
 // must not send a version for iOS 26: this phone could not open it.
-static BOOL asksForNewest(void) { return ELDecryptDay() == ELDecryptDayAll; }
+static BOOL asksForNewest(void) { return decryptDay() == ELDecryptDayAll; }
 static NSString *storeVersion(void) { return asksForNewest() ? kNewestVersion : enabled() ? kVersion : nil; }
 static NSString *storeBuild(void) { return asksForNewest() ? kNewestBuild : enabled() ? kBuild : nil; }
 // What the App Store's pages are told, which decide whether there is a button to tap.
-static NSString *pageVersion(void) { return ELDecryptDay() != ELDecryptDayOff ? kNewestVersion : enabled() ? kVersion : nil; }
-#endif
+static NSString *pageVersion(void) { return decryptDay() != ELDecryptDayOff ? kNewestVersion : enabled() ? kVersion : nil; }
 
 static IMP hook(Class cls, const char *name, id block) {
     Method m = cls ? class_getInstanceMethod(cls, sel_registerName(name)) : NULL;
@@ -62,7 +56,6 @@ static BOOL thirdParty(id bundle) {
 // The installer also compares with 2.9.9 to recognize old Apple Watch layouts. That answer has to stay as it is.
 static BOOL watchLayoutTest(id version) { return [[version description] isEqual:@"2.9.9"]; }
 
-#if ENCORE_SYSTEM >= 17
 // Whether the app is installed in a version that works on this iOS, which a newer one would replace. What cannot be read counts as one.
 static BOOL replacesWorking(id bundle) {
     SEL find = sel_registerName("appBundleContainerWithIdentifier:createIfNeeded:created:error:"), where = sel_registerName("containerURL");
@@ -89,15 +82,13 @@ static BOOL replacesWorking(id bundle) {
     return NO;                          // a folder without an app: it is being installed
 }
 static BOOL kept(id bundle) {
+    if (!system17()) return NO;
     struct stat st; NSString *file = [kAllowed stringByAppendingString:((id (*)(id, SEL))objc_msgSend)(bundle, @selector(identifier))];
     if (!lstat(file.fileSystemRepresentation, &st) && S_ISREG(st.st_mode) && time(NULL) - st.st_mtime < 24 * 3600) return NO;
     if (!replacesWorking(bundle)) return NO;
     os_log(OS_LOG_DEFAULT, "EncoreInstaller: a working app is kept: the new version needs a newer iOS");
     return YES;
 }
-#else
-static BOOL kept(id bundle) { return NO; }
-#endif
 
 static BOOL allow(BOOL answer, id bundle, id version, NSError *__autoreleasing *error) {
     if (answer || watchLayoutTest(version) || !installs() || !thirdParty(bundle) || kept(bundle)) return answer;
@@ -310,15 +301,15 @@ static void hookTestFlight(void) {
 __attribute__((constructor)) static void start(void) {
     // Nothing at all while the App Store is still being loaded: EncoreStore.m says why.
     if (!strcmp(getprogname(), "AppStore")) {
-        dispatch_async(dispatch_get_main_queue(), ^{ if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion == 16) hookPages(); });
+        dispatch_async(dispatch_get_main_queue(), ^{ if (ELSystem() == 16) hookPages(); });
         return;
     }
     @autoreleasepool {
         // iOS 17.0 has the same methods with the same types, except the one about conflicts, which hook() then leaves out.
-        const NSInteger major = NSProcessInfo.processInfo.operatingSystemVersion.majorVersion;
-        if (major != 16 && major != 17) return;
+        const int system = ELSystem();
+        if (!system) return;
         if (!strcmp(getprogname(), "TestFlight")) {
-            if (major == 16 && [NSBundle.mainBundle.bundleIdentifier isEqual:@"com.apple.TestFlight"]) hookTestFlight();
+            if (system == 16 && [NSBundle.mainBundle.bundleIdentifier isEqual:@"com.apple.TestFlight"]) hookTestFlight();
             return;
         }
         hookInstaller();

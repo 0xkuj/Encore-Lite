@@ -12,6 +12,7 @@
 //
 // It runs as mobile and changes no app itself. encore-patch says what there is in files (report in patcher/main.mm) and does what this
 #import "../DecryptDayMode.h"
+#import "../System.h"
 #import <UIKit/UIKit.h>
 #import <UserNotifications/UserNotifications.h>
 #include <errno.h>
@@ -28,11 +29,6 @@
 #include <dlfcn.h>
 #include <objc/message.h>
 
-// Built with ENCORE_SYSTEM=17 for the package of iOS 17.0 (tweak/ios17): there an app is patched only when somebody asks here.
-#ifndef ENCORE_SYSTEM
-#define ENCORE_SYSTEM 16
-#endif
-static const BOOL kOnlyAsked = ENCORE_SYSTEM >= 17;
 
 static NSString *const kOffFile = @"/private/var/tmp/encore-installer.off";
 // For iOS 17: a working app is only replaced by a version for a newer iOS if it has a file of its name, for a day (installer/EncoreInstaller.m).
@@ -72,7 +68,7 @@ static NSString *packageVersion(void) {
         NSString *status = [NSString stringWithContentsOfFile:jailbreakPath(@"/var/lib/dpkg/status") encoding:NSUTF8StringEncoding error:nil];
         for (NSString *package in [status componentsSeparatedByString:@"\n\n"]) {
             NSArray *lines = [package componentsSeparatedByString:@"\n"];
-            if (![lines containsObject:kOnlyAsked ? @"Package: dev.px86.encore-lite17" : @"Package: dev.px86.encore-lite"]) continue;
+            if (![lines containsObject:@"Package: dev.px86.encore-lite"]) continue;
             for (NSString *line in lines) if ([line hasPrefix:@"Version: "]) version = [line substringFromIndex:9];
         }
         version = version ?: NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"];
@@ -109,7 +105,7 @@ static void askForList(void) {
 // While this file exists encore-patch leaves patched apps as they are until asked (kManual there). It watches the folder, so a change
 // starts it.
 static NSString *manualFile(void) { return [kChoices stringByAppendingPathComponent:@".manual"]; }
-static BOOL updatesByItself(void) { return !kOnlyAsked && access(manualFile().fileSystemRepresentation, F_OK) != 0; }
+static BOOL updatesByItself(void) { return access(manualFile().fileSystemRepresentation, F_OK) != 0; }
 
 // Takes the requests that have ended out of `asked`, and says why the last of them failed. nil if none ended, "" without a failure.
 static NSString *settle(NSMutableDictionary<NSString *, NSDate *> *asked) {
@@ -131,7 +127,9 @@ static NSString *settle(NSMutableDictionary<NSString *, NSDate *> *asked) {
 static BOOL there(NSString *file) { return !access(file.fileSystemRepresentation, F_OK); }
 static BOOL reportsNewer(void) { return !there(kOffFile); }
 // EncoreStore, which shows GET*, works on iOS 16 only.
-static BOOL hasDecryptDay(void) { return NSProcessInfo.processInfo.operatingSystemVersion.majorVersion == 16; }
+static BOOL hasDecryptDay(void) { return ELSystem() == 16; }
+// iOS 17: working apps are kept as they are (allowedFile), and a new patch starts from the App Store files.
+static BOOL system17(void) { return ELSystem() == 17; }
 static NSString *decryptDayName(void) { return @[@"off", @"iOS 26 and 27", @"all"][ELDecryptDay()]; }       // for the logs
 static NSString *setDecryptDay(ELDecryptDayMode mode) {
     if (mode == ELDecryptDayOff) return unlink(EL_DECRYPT_DAY_FILE) && errno != ENOENT ? @(strerror(errno)) : nil;
@@ -554,7 +552,7 @@ static NSString *sizeText(unsigned long long bytes) { return [NSByteCountFormatt
 }
 - (NSString *)tableView:(UITableView *)table titleForFooterInSection:(NSInteger)section {
     return section ? EL(@"files.temporary.hint")
-        : kOnlyAsked ? EL(@"files.originals.hint17") : EL(@"files.originals.hint");
+        : system17() ? EL(@"files.originals.hint17") : EL(@"files.originals.hint");
 }
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)at {
     UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
@@ -624,7 +622,7 @@ static NSString *sizeText(unsigned long long bytes) { return [NSByteCountFormatt
     if (!count) { [self confirmDeleting:nil]; return; }
     NSString *what = count == 1 ? EL(@"files.oneApp") : [NSString stringWithFormat:EL(@"files.appCount"), (unsigned long)count];
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:EL(@"files.delete.title"), what]
-        message:[NSString stringWithFormat:kOnlyAsked ? EL(@"files.delete.allWarning17") : EL(@"files.delete.allWarning"), sizeText(bytes)]
+        message:[NSString stringWithFormat:system17() ? EL(@"files.delete.allWarning17") : EL(@"files.delete.allWarning"), sizeText(bytes)]
         preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:EL(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
     [alert addAction:[UIAlertAction actionWithTitle:EL(@"delete.all") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) { [self askToDelete:keys]; }]];
@@ -633,7 +631,7 @@ static NSString *sizeText(unsigned long long bytes) { return [NSByteCountFormatt
 - (void)confirmDeleting:(NSDictionary *)app {
     NSString *key = app ? app[@"id"] : kClean;
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:app ? [NSString stringWithFormat:EL(@"files.delete.title"), app[@"name"]] : EL(@"files.delete.temporary")
-        message:app ? (kOnlyAsked ? EL(@"files.delete.warning17") : EL(@"files.delete.warning"))
+        message:app ? (system17() ? EL(@"files.delete.warning17") : EL(@"files.delete.warning"))
                     : EL(@"files.delete.left") preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:EL(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
     [alert addAction:[UIAlertAction actionWithTitle:EL(@"delete") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
@@ -1002,7 +1000,7 @@ static NSString *dayOf(NSDate *date) { return [date isKindOfClass:NSDate.class] 
 - (void)changed { _notes = versionNotes(); _apps = NewerVersions.shared.apps; if (!NewerVersions.shared.loading) [self.refreshControl endRefreshing]; [self.tableView reloadData]; }
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section { return MAX((NSInteger)_apps.count, 1); }
 - (NSString *)tableView:(UITableView *)table titleForHeaderInSection:(NSInteger)section { return _apps.count ? EL(@"newer.header") : nil; }
-- (NSString *)tableView:(UITableView *)table titleForFooterInSection:(NSInteger)section { return NewerVersions.shared.error ?: EL(@"newer.footer"); }
+- (NSString *)tableView:(UITableView *)table titleForFooterInSection:(NSInteger)section { return NewerVersions.shared.error ?: (system17() ? EL(@"newer.footer17") : EL(@"newer.footer")); }
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)at {
     UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
     UIListContentConfiguration *content = [UIListContentConfiguration subtitleCellConfiguration]; NSArray *apps = _apps;
@@ -1032,10 +1030,10 @@ static NSString *dayOf(NSDate *date) { return [date isKindOfClass:NSDate.class] 
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:EL(@"newer.ask"), app[@"name"]]
         message:[NSString stringWithFormat:EL(@"newer.warning"), versionName(_notes[app[@"id"]][@"now"]), app[@"version"], app[@"minimum"]] preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:EL(@"newer.open") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-        // The install hook keeps working apps as they are, unless the update was started here.
+        // On iOS 17 the install hook keeps working apps as they are, unless the update was started here.
         NSString *file = allowedFile(app[@"id"]);
-        unlink(file.fileSystemRepresentation);          // its age counts
-        NSString *error = setSwitch(file, NO);
+        if (system17()) unlink(file.fileSystemRepresentation);          // its age counts
+        NSString *error = system17() ? setSwitch(file, NO) : nil;
         [self.tableView reloadData];
         if (!error) { [self openStore:app]; return; }
         UIAlertController *said = [UIAlertController alertControllerWithTitle:EL(@"error.setting") message:error preferredStyle:UIAlertControllerStyleAlert];
@@ -1048,7 +1046,7 @@ static NSString *dayOf(NSDate *date) { return [date isKindOfClass:NSDate.class] 
 @end
 
 enum { SectionSwitch, SectionDecryptDay, SectionNewer, SectionUpdates, SectionApps, SectionFiles, SectionLogs, SectionCount };
-static const NSInteger kFirstOther = kOnlyAsked ? SectionLogs : SectionFiles;       // of the second tab; those before it are on the home tab
+static const NSInteger kFirstOther = SectionFiles;       // of the second tab; those before it are on the home tab
 
 static NSString *const kClear = @"logs";    // a request without an app
 // Both tabs: the home one, and with `troubleshooting` the one with the stored files and the logs.
@@ -1087,7 +1085,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     UIImageView *mark = [[UIImageView alloc] initWithImage:[[UIImage imageNamed:@"mark"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]];
     mark.tintColor = UIColor.labelColor; mark.contentMode = UIViewContentModeScaleAspectFit;
     UILabel *version = [UILabel new];
-    version.text = [NSString stringWithFormat:kOnlyAsked ? EL(@"version17") : EL(@"version"), packageVersion()];
+    version.text = [NSString stringWithFormat:EL(@"version"), packageVersion()];
     version.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote]; version.textColor = UIColor.secondaryLabelColor;
     version.textAlignment = NSTextAlignmentCenter;
     UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 124)];
@@ -1106,8 +1104,8 @@ static NSString *const kClear = @"logs";    // a request without an app
     [self pause];
     _timer = [NSTimer scheduledTimerWithTimeInterval:1 target:self selector:@selector(refresh) userInfo:nil repeats:YES];
     _switch.on = reportsNewer(); [self showDecryptDay]; _updates.on = updatesByItself();
-    if (kOnlyAsked && !_troubleshooting) askForList();
-    if (kOnlyAsked && _switch.on && !_troubleshooting) [NewerVersions.shared load:NO];
+    if (!_troubleshooting && !appList()) askForList();
+    if (_switch.on && !_troubleshooting) [NewerVersions.shared load:NO];
     [self refresh];
 }
 - (void)pause { [_timer invalidate]; _timer = nil; }
@@ -1201,26 +1199,25 @@ static NSString *const kClear = @"logs";    // a request without an app
     }
     if ([state isEqual:@"failed"]) { *color = UIColor.systemRedColor; return [NSString stringWithFormat:EL(@"status.failed"), ELReason(text(app[@"reason"]))]; }
     if ([state isEqual:@"changed"]) { *color = UIColor.systemOrangeColor; return EL(@"status.changed"); }
-    return @{@"waiting": kOnlyAsked ? EL(@"status.notPatched") : EL(@"status.waiting"), @"restored": EL(@"status.restored"), @"elsewhere": EL(@"status.elsewhere"), @"runs": EL(@"status.runs"),
+    return @{@"waiting": EL(@"status.waiting"), @"restored": EL(@"status.restored"), @"elsewhere": EL(@"status.elsewhere"), @"runs": EL(@"status.runs"),
              @"unsupported": [NSString stringWithFormat:EL(@"status.unsupported"), text(app[@"minimum"])]}[state] ?: EL(@"status.unreadable");
 }
 - (NSInteger)kind:(NSInteger)section { return _troubleshooting ? kFirstOther + section : section; }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)table { return _troubleshooting ? SectionCount - kFirstOther : kFirstOther; }
-- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)index { const NSInteger section = [self kind:index]; return section == SectionDecryptDay ? hasDecryptDay() : section == SectionUpdates ? (kOnlyAsked ? [self updatable].count > 0 : _updates.on ? 1 : 2) : section == SectionApps ? MAX((NSInteger)_apps.count, 1) : section == SectionLogs ? 4 : section == SectionNewer ? (kOnlyAsked ? 1 + _switch.on : 0) : 1; }
+- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)index { const NSInteger section = [self kind:index]; return section == SectionDecryptDay ? hasDecryptDay() : section == SectionUpdates ? (_updates.on ? 1 : 2) : section == SectionApps ? MAX((NSInteger)_apps.count, 1) : section == SectionLogs ? 4 : section == SectionNewer ? 1 + _switch.on : 1; }
 // A section without rows takes no room.
-- (CGFloat)tableView:(UITableView *)table heightForHeaderInSection:(NSInteger)index { return kOnlyAsked && ![self tableView:table numberOfRowsInSection:index] ? CGFLOAT_MIN : UITableViewAutomaticDimension; }
-- (CGFloat)tableView:(UITableView *)table heightForFooterInSection:(NSInteger)index { return kOnlyAsked && ![self tableView:table numberOfRowsInSection:index] ? CGFLOAT_MIN : UITableViewAutomaticDimension; }
-- (NSString *)tableView:(UITableView *)table titleForHeaderInSection:(NSInteger)index { const NSInteger section = [self kind:index]; return section == SectionApps ? (kOnlyAsked ? EL(@"apps17") : EL(@"apps")) : section == SectionFiles ? (kOnlyAsked ? EL(@"storage") : EL(@"files")) : section == SectionLogs ? EL(@"logs") : nil; }
+- (CGFloat)tableView:(UITableView *)table heightForHeaderInSection:(NSInteger)index { return ![self tableView:table numberOfRowsInSection:index] ? CGFLOAT_MIN : UITableViewAutomaticDimension; }
+- (CGFloat)tableView:(UITableView *)table heightForFooterInSection:(NSInteger)index { return ![self tableView:table numberOfRowsInSection:index] ? CGFLOAT_MIN : UITableViewAutomaticDimension; }
+- (NSString *)tableView:(UITableView *)table titleForHeaderInSection:(NSInteger)index { const NSInteger section = [self kind:index]; return section == SectionApps ? EL(@"apps") : section == SectionFiles ? EL(@"files") : section == SectionLogs ? EL(@"logs") : nil; }
 - (NSString *)tableView:(UITableView *)table titleForFooterInSection:(NSInteger)index {
     const NSInteger section = [self kind:index];
     if (section == SectionLogs) return EL(@"logs.hint");
-    if (section == SectionNewer) return kOnlyAsked && _switch.on ? EL(@"newer.hint") : nil;
-    if (section == SectionFiles) return kOnlyAsked ? EL(@"storage.hint") : nil;
-    if (section == SectionApps) return kOnlyAsked ? EL(@"apps.hint17") : _apps.count ? EL(@"apps.hint") : nil;
+    if (section == SectionNewer) return !_switch.on ? nil : system17() ? EL(@"newer.hint17") : EL(@"newer.hint");
+    if (section == SectionFiles) return nil;
+    if (section == SectionApps) return _apps.count ? EL(@"apps.hint") : nil;
     if (section == SectionDecryptDay) return !hasDecryptDay() ? nil : @[EL(@"store.downloads.off"), EL(@"store.downloads.newest.hint"), EL(@"store.downloads.on")][ELDecryptDay()];
-    if (section == SectionUpdates) return kOnlyAsked ? nil : _updates.on ? EL(@"updates.on")
+    if (section == SectionUpdates) return _updates.on ? EL(@"updates.on")
         : EL(@"updates.off");
-    if (kOnlyAsked) return !_switch.on ? EL(@"hook.off") : EL(@"hook.on");
     return _switch.on ? EL(@"store.enabled")
         : [NSString stringWithFormat:EL(@"store.disabled"), UIDevice.currentDevice.systemVersion];
 }
@@ -1230,12 +1227,12 @@ static NSString *const kClear = @"logs";    // a request without an app
     const NSInteger kind = [self kind:at.section];
     UIListContentConfiguration *content = [UIListContentConfiguration subtitleCellConfiguration];
     if (kind == SectionSwitch) {
-        content.text = kOnlyAsked ? EL(@"hook") : EL(@"store.compatibility");
+        content.text = EL(@"store.compatibility");
         cell.accessoryView = _switch;
     } else if (kind == SectionDecryptDay) {
         content.text = EL(@"store.downloads");
         cell.accessoryView = _decryptDay;
-    } else if (kind == SectionUpdates && (kOnlyAsked || at.row == 1)) {
+    } else if (kind == SectionUpdates && at.row == 1) {
         const NSUInteger count = [self updatable].count;
         content.text = count ? [NSString stringWithFormat:EL(@"updates.all.count"), (unsigned long)count] : EL(@"updates.all");
         content.textProperties.color = count ? self.view.tintColor : UIColor.secondaryLabelColor;
@@ -1257,7 +1254,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     } else if (kind == SectionFiles) {
         unsigned long long all = 0; for (NSDictionary *app in _apps) all += [app[@"kept"] unsignedLongLongValue];
         content = [UIListContentConfiguration valueCellConfiguration];
-        content.text = kOnlyAsked ? EL(@"storage.free") : EL(@"files.stored"); content.secondaryText = all ? sizeText(all) : nil;
+        content.text = EL(@"files.stored"); content.secondaryText = all ? sizeText(all) : nil;
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     } else if (kind == SectionLogs && at.row == 0) {
@@ -1307,7 +1304,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     if (kind == SectionLogs && at.row == 1) [self.navigationController pushViewController:[CrashController new] animated:YES];
     if (kind == SectionLogs && at.row == 2 && !_exporting) [self exportFrom:cell];
     if (kind == SectionLogs && at.row == 3 && !_asked[kClear]) [self confirmClearing];
-    if (kind == SectionUpdates && (kOnlyAsked || at.row == 1) && [self updatable].count) [self confirmUpdatingAll];
+    if (kind == SectionUpdates && at.row == 1 && [self updatable].count) [self confirmUpdatingAll];
     if (kind == SectionApps && _apps.count) [self choose:_apps[at.row] from:cell];
 }
 
@@ -1347,7 +1344,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     NSMutableString *message = [NSMutableString stringWithFormat:EL(@"apps.version"), text(app[@"version"]), text(app[@"minimum"]), [self describe:app color:&color]];
     if ([app[@"date"] isKindOfClass:NSDate.class])
         [message appendFormat:EL(@"apps.lastPatch"), [NSDateFormatter localizedStringFromDate:app[@"date"] dateStyle:NSDateFormatterMediumStyle timeStyle:NSDateFormatterShortStyle]];
-    NSDictionary *last = kOnlyAsked ? [versionNotes()[identifier][@"before"] firstObject] : nil;
+    NSDictionary *last = [versionNotes()[identifier][@"before"] firstObject];
     if (last) [message appendFormat:EL(@"versions.before"), versionName(last), dayOf(last[@"until"])];
     if ([state isEqual:@"outdated"]) {
         if (app[@"reason"]) [message appendFormat:@"\n%@", ELReason(text(app[@"reason"]))];
@@ -1365,12 +1362,12 @@ static NSString *const kClear = @"logs";    // a request without an app
         [sheet addAction:[UIAlertAction actionWithTitle:EL(@"apps.update") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [self ask:identifier to:@"adapt"]; }]];
     if ([app[@"restorable"] boolValue])
         [sheet addAction:[UIAlertAction actionWithTitle:EL(@"apps.restore") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) { [self confirmRestoring:app]; }]];
-    if (!kOnlyAsked && [@[@"patched", @"outdated", @"waiting", @"restored", @"failed"] containsObject:state])     // not on iOS 17: see exportApp
+    if (!system17() && [@[@"patched", @"outdated", @"waiting", @"restored", @"failed"] containsObject:state])     // not on iOS 17: see exportApp
         [sheet addAction:[UIAlertAction actionWithTitle:EL(@"export") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [self confirmExporting:app]; }]];
     NSString *exported = [self exportedFile:identifier];
     if (exported) [sheet addAction:[UIAlertAction actionWithTitle:EL(@"export.share") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [self shareExport:exported]; }]];
     // For an app that runs without Encore Lite: nothing to put back, only not to patch it.
-    if (!kOnlyAsked && [@[@"waiting", @"failed"] containsObject:state])
+    if ([@[@"waiting", @"failed"] containsObject:state])
         [sheet addAction:[UIAlertAction actionWithTitle:EL(@"apps.skip") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [self ask:identifier to:@"leave"]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:EL(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
     sheet.popoverPresentationController.sourceView = cell; sheet.popoverPresentationController.sourceRect = cell.bounds;

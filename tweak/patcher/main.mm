@@ -18,6 +18,7 @@
 #import <Foundation/Foundation.h>
 #import "../Localization.h"
 #import "../AppleApps.h"
+#import "../System.h"
 #import "../../shims/common/SystemVersion.h"
 #import <CommonCrypto/CommonDigest.h>
 #import <UserNotifications/UserNotifications.h>
@@ -81,21 +82,14 @@ static NSString *jailbreakPath(NSString *path) { return [jailbreakRoot() stringB
 
 // Backups and what was patched. On the volume of the apps, so that the kept files share their storage.
 static NSString *const kState = ENCORE_JAILBREAK == ENCORE_ROOTLESS ? @"/var/root/Library/encore-lite" : jailbreakPath(@"/var/lib/encore-lite");
-#ifndef ENCORE_SYSTEM
-#define ENCORE_SYSTEM 16                // the iOS version apps are adapted to: those that support it are left alone
-#endif
-#define ENCORE_NAME_(n) @"iOS " #n
-#define ENCORE_NAME__(n) ENCORE_NAME_(n)
-#define ENCORE_NAME ENCORE_NAME__(ENCORE_SYSTEM)             // for messages
-// The package for iOS 17 has libraries for 17.0, 17.1 and so on, each in a folder of that name: what one of them lacks another has, and a
-// type that is there twice breaks apps. A phone with a version it has no folder for has none.
+static const bool kSystem17 = ELSystem() == 17;
+static NSString *const kSystemName = kSystem17 ? @"iOS 17" : @"iOS 16";      // for messages
+// iOS 17 has libraries for 17.0, 17.1 and so on, each in a folder of that name: what one of them lacks another has, and a type that is there
+// twice breaks apps. Those for iOS 16 are beside the folders. A phone with a version that has no folder has none.
 static NSString *forSystem(NSString *path) {
-#if ENCORE_SYSTEM >= 17
+    if (!kSystem17) return jailbreakPath(path);
     NSOperatingSystemVersion v = NSProcessInfo.processInfo.operatingSystemVersion;
     return [jailbreakPath(path) stringByAppendingFormat:@"/%ld.%ld", (long)v.majorVersion, (long)v.minorVersion];
-#else
-    return jailbreakPath(path);
-#endif
 }
 static NSString *const kData = forSystem(@"/usr/share/encore-lite");                // catalog.tsv, forced.txt, split-overlays.txt
 static NSString *const kHelper = jailbreakPath(@"/usr/libexec/encore-lite/decrypt");
@@ -262,19 +256,15 @@ static void notify(NSString *identifier, NSString *title, NSString *body) {
 // ------------------------------------------------------------------------------------------------- embedding
 
 // The libraries of this package that take the place of system ones, by install name.
-// Built with ENCORE_SYSTEM=17, for iOS 17.0: it has Observation, and a second copy would give every type twice.
-#if ENCORE_SYSTEM >= 17
-static const char *const kProvided[] = {
+// iOS 17 has Observation, and a second copy would give every type twice.
+static const std::vector<const char *> kProvided = kSystem17 ? std::vector<const char *>{
     "/usr/lib/EncoreApps16.dylib", "/usr/lib/swift/libswift_errno.dylib", "/usr/lib/swift/libswift_stdio.dylib", "/usr/lib/swift/libswift_signal.dylib",
-};
-#else
-static const char *const kProvided[] = {
+} : std::vector<const char *>{
     "/usr/lib/EncoreApps16.dylib", "/usr/lib/swift/libswiftObservation.dylib", "/usr/lib/swift/libswiftSynchronization.dylib",
     "/usr/lib/swift/libswift_errno.dylib", "/usr/lib/swift/libswift_stdio.dylib", "/usr/lib/swift/libswift_signal.dylib",
     "/System/Library/Frameworks/ImagePlayground.framework/ImagePlayground",
     "/System/Library/Frameworks/ContactProvider.framework/ContactProvider",
 };
-#endif
 static std::string fileName(const std::string &path) { return path.substr(path.rfind('/') + 1); }
 
 // Install name -> path to load from the app's binary at `rel`.
@@ -300,7 +290,7 @@ static Bytes moveEmbedded(Bytes image, NSString *rel, std::set<std::string> &mov
     if (encore_header_size(image, paths) > std::min(encore_header_room(image), program ? kHeaderLimit : UINT64_MAX)) {
         paths = shortEmbeddedPaths(rel, image);
         if (const uint64_t size = encore_header_size(image, paths); program && size > kHeaderLimit)
-            say(@"  %@: its header has %llu bytes, which " ENCORE_NAME @" refuses on some phones", rel, size);
+            say(@"  %@: its header has %llu bytes, which %@ refuses on some phones", rel, size, kSystemName);
     }
     return encore_move_libraries(std::move(image), paths, moved);
 }
@@ -349,9 +339,7 @@ static std::unordered_set<std::string> readLines(NSString *path, bool firstWord)
 
 static RewriteSettings settingsFrom(NSString *data, NSString *compatLibrary) {
     RewriteSettings s; s.compatPath = kCompatName.UTF8String;
-#if ENCORE_SYSTEM == 17
-    s.runtimeHooks = "__swift59_hooks";
-#endif
+    if (kSystem17) s.runtimeHooks = "__swift59_hooks";
     s.catalog = readLines([data stringByAppendingPathComponent:@"catalog.tsv"], false);
     s.forced = readLines([data stringByAppendingPathComponent:@"forced.txt"], true);
     s.splitOverlaySymbols = readLines([data stringByAppendingPathComponent:@"split-overlays.txt"], true);
@@ -899,9 +887,9 @@ static void patchApp(const App &a, bool settle = false) {
         return;
     }
     const bool signOnly = !a.needsNewer;
-    if (signOnly && !a.decrypted) fail(@"%@ supports " ENCORE_NAME @" already", a.name);
+    if (signOnly && !a.decrypted) fail(@"%@ supports %@ already", a.name, kSystemName);
     // One from decrypt.day has nothing to decrypt: it is rewritten like the others.
-    if (a.major >= 26 && !a.decrypted) fail(@"%@ needs iOS %@: " ENCORE_NAME @" cannot open its encryption", a.name, a.minimum);
+    if (a.major >= 26 && !a.decrypted) fail(@"%@ needs iOS %@: %@ cannot open its encryption", a.name, a.minimum, kSystemName);
     switch (conditionOf(a)) {
     case Patched: {
         NSDictionary *record = recordOf(a.identifier);
@@ -952,7 +940,7 @@ static void patchApp(const App &a, bool settle = false) {
         std::set<std::string> libraries;
         std::vector<Change> changes;
         if (!signOnly) {
-            say(@"  checking what " ENCORE_NAME @" lacks");
+            say(@"  checking what %@ lacks", kSystemName);
             NSString *findings = [work stringByAppendingPathComponent:@"findings.tsv"];
             if (run(@[NSBundle.mainBundle.executablePath, @"probe", copy], findings)) fail(@"the check did not finish");
             Findings found; { std::ifstream in(findings.fileSystemRepresentation); addFindings(found, in); }
@@ -1147,7 +1135,7 @@ static int exportFolder() {
 }
 // Not on iOS 17: the libraries there are for one version of it, and there is no EncoreUIKit16 for it.
 static NSString *exportApp(const App &a) {
-    if (ENCORE_SYSTEM >= 17) fail(@"an app cannot be exported on " ENCORE_NAME);
+    if (kSystem17) fail(@"an app cannot be exported on %@", kSystemName);
     const Condition condition = conditionOf(a); const bool again = condition == Patched;
     if (condition == Unreadable) fail(@"%@ cannot be read", a.name);
     if (condition == Foreign || (!a.needsNewer && !again)) fail(@"%@ is not one that Encore Lite patches", a.name);
@@ -1308,7 +1296,7 @@ static void report() {
     NSDictionary *failures = [NSDictionary dictionaryWithContentsOfFile:statePath(@"failures.plist")];
     NSMutableArray *out = [NSMutableArray array];
     for (auto &a : installedApps()) @autoreleasepool {
-        const bool runs = ENCORE_SYSTEM >= 17 && a.fits && !a.decrypted;       // shown, or it would seem to be missing
+        const bool runs = kSystem17 && a.fits && !a.decrypted;       // shown, or it would seem to be missing
         if ((!a.needsNewer && !a.decrypted && !runs) || access(a.path.fileSystemRepresentation, F_OK)) continue;
         NSDictionary *record = recordOf(a.identifier), *failure = failures[a.identifier];
         const bool ours = record && describes(record, a);
@@ -1382,7 +1370,7 @@ static int one(NSString *identifier, NSString *what, NSString *reason) {
     try {
         App a = findApp(identifier);
         if ([what isEqual:@"export"]) { if (![exportApp(a) writeToFile:reason atomically:YES encoding:NSUTF8StringEncoding error:nil]) fail(@"cannot write %@", reason); }
-        else if ([what isEqual:@"update"] && ENCORE_SYSTEM >= 17) {
+        else if ([what isEqual:@"update"] && kSystem17) {
             // From its App Store files: a patched one no longer says what the names were that nothing had (encore_async_stub), so what a
             // newer library has for them would not be found.
             NSDictionary *record = recordOf(identifier);
@@ -1553,6 +1541,66 @@ static bool serveRequests() {
     return any;
 }
 
+// The control app allows a working app to be replaced by a version for a newer iOS. Once: that is over when such a version is installed.
+static void endPermissions() {
+    static NSString *const folder = @"/private/var/tmp", *const start = @"encore-update.";
+    NSMutableDictionary *minimum = nil;
+    for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:folder error:nil]) {
+        if (![name hasPrefix:start]) continue;
+        if (!minimum) { minimum = [NSMutableDictionary dictionary]; for (auto &a : installedApps()) minimum[a.identifier] = a.minimum; }
+        NSString *path = [folder stringByAppendingPathComponent:name], *needs = minimum[[name substringFromIndex:start.length]]; struct stat st;
+        if (ELVersionNumber(needs) > ELHostVersion() || lstat(path.fileSystemRepresentation, &st) || time(nullptr) - st.st_mtime >= 24 * 3600) unlink(path.fileSystemRepresentation);
+    }
+}
+// Which version of every app is installed, and which ones were before: versions.plist, for the control app. With the App Store's number of the
+// version, by which an old one can be found again. Whatever replaced it: the App Store by itself, too.
+static void noteVersions() {
+    NSString *const file = @"versions.plist";
+    NSDictionary *old = [NSDictionary dictionaryWithContentsOfFile:statePath(file)] ?: @{};
+    NSMutableDictionary *all = [old mutableCopy]; NSCountedSet *times = [NSCountedSet set]; const auto apps = installedApps();
+    for (auto &a : apps) [times addObject:a.identifier];
+    for (auto &a : apps) @autoreleasepool {
+        if ([times countForObject:a.identifier] > 1) continue;          // one is just replacing the other
+        NSDictionary *known = [all[a.identifier] isKindOfClass:NSDictionary.class] ? all[a.identifier] : nil, *before = known[@"now"];
+        NSString *shown = text(infoOf(a.path)[@"CFBundleShortVersionString"]); if (!shown.length) shown = a.version;
+        if (!shown.length) continue;
+        const bool same = [before[@"version"] isEqual:shown] && [before[@"build"] isEqual:a.version];
+        if (same && before[@"store"]) continue;
+        NSDictionary *metadata = [NSDictionary dictionaryWithContentsOfFile:[a.path.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"iTunesMetadata.plist"]];
+        id store = metadata[@"softwareVersionExternalIdentifier"], track = metadata[@"itemId"];
+        if (same && !store) continue;
+        NSMutableDictionary *now = [@{@"version": shown, @"build": a.version, @"minimum": a.minimum} mutableCopy];
+        if (store) now[@"store"] = [NSString stringWithFormat:@"%@", store];
+        NSMutableDictionary *entry = known ? [known mutableCopy] : [NSMutableDictionary dictionary];
+        if (before && !same) {
+            NSMutableDictionary *gone = [before mutableCopy]; gone[@"until"] = NSDate.date;
+            NSArray *list = [@[gone] arrayByAddingObjectsFromArray:entry[@"before"] ?: @[]];        // the latest first
+            entry[@"before"] = list.count > 20 ? [list subarrayWithRange:NSMakeRange(0, 20)] : list;
+            say(@"%@ was %@, now it is %@", a.name, before[@"version"], shown);
+        }
+        entry[@"now"] = now; entry[@"name"] = a.name; if (track) entry[@"track"] = [NSString stringWithFormat:@"%@", track];
+        all[a.identifier] = entry;
+    }
+    if (![all isEqual:old]) tell(file, all);
+}
+// What is in the folders of the apps: an app can also arrive in a folder that is there already, which kApps itself does not tell.
+// `arriving`: one of them, not older than half an hour, has an app without its program.
+static std::map<std::string, std::pair<time_t, long>> appFolders(bool &arriving) {
+    std::map<std::string, std::pair<time_t, long>> out; arriving = false; NSFileManager *fm = NSFileManager.defaultManager;
+    for (NSString *uuid in [fm contentsOfDirectoryAtPath:kApps error:nil]) @autoreleasepool {
+        NSString *folder = [kApps stringByAppendingPathComponent:uuid]; struct stat st;
+        if (stat(folder.fileSystemRepresentation, &st)) continue;
+        out[uuid.UTF8String] = {st.st_mtimespec.tv_sec, st.st_mtimespec.tv_nsec};
+        if (time(nullptr) - st.st_mtime > 1800) continue;
+        for (NSString *n in [fm contentsOfDirectoryAtPath:folder error:nil]) {
+            if (![n.pathExtension isEqual:@"app"]) continue;
+            NSString *path = [folder stringByAppendingPathComponent:n], *program = text(infoOf(path)[@"CFBundleExecutable"]);
+            if (!program.length || access([path stringByAppendingPathComponent:program].fileSystemRepresentation, F_OK)) arriving = true;
+        }
+    }
+    return out;
+}
+
 // Patches what the App Store installed or updated since the last run. An app that fails is tried again on later runs
 // (the phone may have been locked), three times for each version.
 // Says whether another pass is needed: launchd does not report apps that arrive meanwhile.
@@ -1562,6 +1610,7 @@ static bool automaticPass() {
         if ([name hasPrefix:@"encore-patch-"]) remove([kWork stringByAppendingPathComponent:name]);
     removeOldExports();
     serveRequests();
+    endPermissions(); noteVersions();
     sleep(4);                               // an app is registered shortly after its folder appears
     const struct timespec before = appsChanged();
     int patched = 0; auto apps = installedApps(); const bool manual = manualUpdates();
@@ -1625,6 +1674,7 @@ static bool automaticPass() {
     }
     // Forget the files of apps that are gone.
     NSMutableSet *present = [NSMutableSet set]; for (auto &a : apps) [present addObject:a.identifier];
+    if (kSystem17) for (auto &a : installedApps()) [present addObject:a.identifier];        // one that was just being replaced was missing for a moment
     if (present.count) for (NSString *identifier in [NSFileManager.defaultManager contentsOfDirectoryAtPath:statePath(@"apps") error:nil])
         if (![present containsObject:identifier]) remove(recordFolder(identifier));
     return again;
@@ -1646,6 +1696,17 @@ public:
     NewApps() : thread([this] { watch(); }) {}
     ~NewApps() { stop = true; thread.join(); }
 };
+typedef std::map<std::string, std::pair<time_t, long>> Folders;
+// On iOS 17 the files of a new app can follow long after its folder, or come in a folder that is there already, and launchd does not start this
+// again for them. Waits for such an app, but not forever. Says whether something changed since `before`, which the last pass may have missed.
+static bool moreArrives(const Folders &before) {
+    static const time_t start = time(nullptr); bool arriving;
+    while (appFolders(arriving) == before) @autoreleasepool {
+        if (!arriving || requests().count || time(nullptr) - start > 900) return requests().count;
+        usleep(500000);
+    }
+    return true;
+}
 static int automatic() {
     sAuto = true;
     for (int fd : {1, 2}) if (int flags = fcntl(fd, F_GETFL); flags >= 0) (void)fcntl(fd, F_SETFL, flags | O_APPEND);
@@ -1654,102 +1715,11 @@ static int automatic() {
     publishNow();
     // launchd forgets what changes while this runs. So look once more after the last pass, which may end with a notification.
     for (;;) {
-        struct timespec seen; bool manual;
+        struct timespec seen; bool manual, arriving; const Folders folders = kSystem17 ? appFolders(arriving) : Folders();
         { NewApps watcher; do { seen = appsChanged(); manual = manualUpdates(); } while (automaticPass()); }
         const struct timespec now = appsChanged();
-        if (!requests().count && manual == manualUpdates() && now.tv_sec == seen.tv_sec && now.tv_nsec == seen.tv_nsec) return 0;
-    }
-}
-static NSArray<NSString *> *leftRecords() {     // of apps that are not installed any more
-    NSMutableSet *present = [NSMutableSet set]; for (auto &a : installedApps()) [present addObject:a.identifier];
-    if (!present.count) return @[];
-    NSArray *all = [NSFileManager.defaultManager contentsOfDirectoryAtPath:statePath(@"apps") error:nil] ?: @[];
-    return [all filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"NOT SELF IN %@", present]];
-}
-// The control app allows a working app to be replaced by a version for a newer iOS. Once: that is over when such a version is installed.
-static void endPermissions() {
-    static NSString *const folder = @"/private/var/tmp", *const start = @"encore-update.";
-    NSMutableDictionary *minimum = nil;
-    for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:folder error:nil]) {
-        if (![name hasPrefix:start]) continue;
-        if (!minimum) { minimum = [NSMutableDictionary dictionary]; for (auto &a : installedApps()) minimum[a.identifier] = a.minimum; }
-        NSString *path = [folder stringByAppendingPathComponent:name], *needs = minimum[[name substringFromIndex:start.length]]; struct stat st;
-        if (ELVersionNumber(needs) > ELHostVersion() || lstat(path.fileSystemRepresentation, &st) || time(nullptr) - st.st_mtime >= 24 * 3600) unlink(path.fileSystemRepresentation);
-    }
-}
-// Which version of every app is installed, and which ones were before: versions.plist, for the control app. With the App Store's number of the
-// version, by which an old one can be found again. Whatever replaced it: the App Store by itself, too.
-static void noteVersions() {
-    NSString *const file = @"versions.plist";
-    NSDictionary *old = [NSDictionary dictionaryWithContentsOfFile:statePath(file)] ?: @{};
-    NSMutableDictionary *all = [old mutableCopy]; NSCountedSet *times = [NSCountedSet set]; const auto apps = installedApps();
-    for (auto &a : apps) [times addObject:a.identifier];
-    for (auto &a : apps) @autoreleasepool {
-        if ([times countForObject:a.identifier] > 1) continue;          // one is just replacing the other
-        NSDictionary *known = [all[a.identifier] isKindOfClass:NSDictionary.class] ? all[a.identifier] : nil, *before = known[@"now"];
-        NSString *shown = text(infoOf(a.path)[@"CFBundleShortVersionString"]); if (!shown.length) shown = a.version;
-        if (!shown.length) continue;
-        const bool same = [before[@"version"] isEqual:shown] && [before[@"build"] isEqual:a.version];
-        if (same && before[@"store"]) continue;
-        NSDictionary *metadata = [NSDictionary dictionaryWithContentsOfFile:[a.path.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"iTunesMetadata.plist"]];
-        id store = metadata[@"softwareVersionExternalIdentifier"], track = metadata[@"itemId"];
-        if (same && !store) continue;
-        NSMutableDictionary *now = [@{@"version": shown, @"build": a.version, @"minimum": a.minimum} mutableCopy];
-        if (store) now[@"store"] = [NSString stringWithFormat:@"%@", store];
-        NSMutableDictionary *entry = known ? [known mutableCopy] : [NSMutableDictionary dictionary];
-        if (before && !same) {
-            NSMutableDictionary *gone = [before mutableCopy]; gone[@"until"] = NSDate.date;
-            NSArray *list = [@[gone] arrayByAddingObjectsFromArray:entry[@"before"] ?: @[]];        // the latest first
-            entry[@"before"] = list.count > 20 ? [list subarrayWithRange:NSMakeRange(0, 20)] : list;
-            say(@"%@ was %@, now it is %@", a.name, before[@"version"], shown);
-        }
-        entry[@"now"] = now; entry[@"name"] = a.name; if (track) entry[@"track"] = [NSString stringWithFormat:@"%@", track];
-        all[a.identifier] = entry;
-    }
-    if (![all isEqual:old]) tell(file, all);
-}
-// What is in the folders of the apps: an app can also arrive in a folder that is there already, which kApps itself does not tell.
-// `arriving`: one of them, not older than half an hour, has an app without its program.
-static std::map<std::string, std::pair<time_t, long>> appFolders(bool &arriving) {
-    std::map<std::string, std::pair<time_t, long>> out; arriving = false; NSFileManager *fm = NSFileManager.defaultManager;
-    for (NSString *uuid in [fm contentsOfDirectoryAtPath:kApps error:nil]) @autoreleasepool {
-        NSString *folder = [kApps stringByAppendingPathComponent:uuid]; struct stat st;
-        if (stat(folder.fileSystemRepresentation, &st)) continue;
-        out[uuid.UTF8String] = {st.st_mtimespec.tv_sec, st.st_mtimespec.tv_nsec};
-        if (time(nullptr) - st.st_mtime > 1800) continue;
-        for (NSString *n in [fm contentsOfDirectoryAtPath:folder error:nil]) {
-            if (![n.pathExtension isEqual:@"app"]) continue;
-            NSString *path = [folder stringByAppendingPathComponent:n], *program = text(infoOf(path)[@"CFBundleExecutable"]);
-            if (!program.length || access([path stringByAppendingPathComponent:program].fileSystemRepresentation, F_OK)) arriving = true;
-        }
-    }
-    return out;
-}
-// Only what the control app asks for, and the list it shows: nothing is patched, updated or tried again by itself. For the package of
-// iOS 17 (tweak/ios17), whose launch daemon runs this when a request or an app arrives.
-static int requested() {
-    sAuto = true;
-    for (int fd : {1, 2}) if (int flags = fcntl(fd, F_GETFL); flags >= 0) (void)fcntl(fd, F_SETFL, flags | O_APPEND);
-    if (!ownChoices()) say(@"%@ cannot be used: %s", kChoices, strerror(errno));
-    shortenLog();
-    for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:kWork error:nil])        // of a killed run
-        if ([name hasPrefix:@"encore-patch-"]) remove([kWork stringByAppendingPathComponent:name]);
-    publishNow();
-    const time_t start = time(nullptr);
-    for (;;) @autoreleasepool {
-        bool arriving; const auto seen = appFolders(arriving);
-        while (serveRequests()) {}
-        NSArray *left = leftRecords();
-        for (int i = 0; i < 8 && !requests().count; i++) usleep(500000);        // the files of an app follow shortly after its folder
-        if (requests().count) continue;
-        endPermissions(); noteVersions();
-        // Forget the files of apps that are gone. Gone both times: an app that is just being replaced may be missing for a moment.
-        NSArray *still = left.count ? leftRecords() : @[];
-        for (NSString *identifier in left) if ([still containsObject:identifier]) { say(@"%@ is not installed any more, its App Store files are deleted", identifier); remove(recordFolder(identifier)); }
-        publishNow();
-        // launchd does not start this again for the rest of an app that is on its way: wait for it, but not forever.
-        const bool same = appFolders(arriving) == seen;
-        if (!requests().count && same && (!arriving || time(nullptr) - start > 900)) return 0;
+        if (requests().count || manual != manualUpdates() || now.tv_sec != seen.tv_sec || now.tv_nsec != seen.tv_nsec) continue;
+        if (!kSystem17 || !moreArrives(folders)) return 0;
     }
 }
 
@@ -1786,7 +1756,6 @@ static int needs(NSString *only) {
     return 0;
 }
 
-#if ENCORE_SYSTEM >= 17
 // iPhones made for mainland China ask for each app whether it may use Wi-Fi and mobile data, and never ask for one a jailbreak installed:
 // the control app could not reach the App Store. This is the answer "WLAN & Cellular", given once, for the control app alone: what is chosen
 // in Settings later stays. (As in TrollStore. It takes the entitlement com.apple.CommCenter.fine-grained: data-allowed-write.)
@@ -1811,7 +1780,6 @@ static int allowNetwork(bool always) {
     say(@"Encore Lite may use Wi-Fi and mobile data");
     return 0;
 }
-#endif
 
 int main(int argc, char **argv) {
     @autoreleasepool {
@@ -1819,6 +1787,7 @@ int main(int argc, char **argv) {
         raiseMemoryLimit(getpid());
         NSString *command = argc > 1 ? args[1] : @"";
         try {
+            if (!ELSystem() && ![command hasPrefix:@"restore"]) fail(@"Encore Lite does not support this version of iOS");
             if ([command isEqual:@"list"]) {
                 for (auto &a : installedApps()) {
                     if (!a.needsNewer) continue;
@@ -1837,10 +1806,7 @@ int main(int argc, char **argv) {
             if ([command isEqual:@"restore-all"] && argc == 2) { int l = lockState(), r = restoreAll(); close(l); return r; }
             if ([command isEqual:@"one"] && argc == 5) return one(args[2], args[3], args[4]);          // for auto, which has the lock
             if ([command isEqual:@"auto"] && argc == 2) { stayAlive(); int l = lockState(), r = automatic(); close(l); return r; }
-#if ENCORE_SYSTEM >= 17
-            if ([command isEqual:@"network"] && argc <= 3) return allowNetwork(argc == 3 && [args[2] isEqual:@"always"]);
-#endif
-            if ([command isEqual:@"requests"] && argc == 2) { stayAlive(); int l = lockState(), r = requested(); close(l); return r; }
+            if (kSystem17 && [command isEqual:@"network"] && argc <= 3) return allowNetwork(argc == 3 && [args[2] isEqual:@"always"]);
             if ([command isEqual:@"metallib"] && argc == 4) {
                 MetallibResult r = retarget(args[2]);
                 say(@"%d converted, %d left", r.converted, r.failed); for (auto &w : r.reasons) say(@"  %s", w.c_str());

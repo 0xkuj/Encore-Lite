@@ -7,7 +7,7 @@ libraries, in `usr/lib/encore-lite/17.0` to `17.3`, and never uses those for iOS
 
 The package `dev.px86.encore-lite17` of the versions before is replaced by this one. Its removal restores its apps, which are then patched again.
 
-It needs ElleKit, AppSync Unified, ldid and launchctl. SpringBoard has to be restarted once after AppSync Unified is installed.
+It needs ElleKit 1.2 or later, AppSync Unified, ldid and launchctl. SpringBoard has to be restarted once after AppSync Unified is installed.
 
 ## Tested
 

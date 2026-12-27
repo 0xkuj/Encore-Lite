@@ -5,7 +5,7 @@ It is published at <https://repo.px86.dev>. The iOS 27 SwiftUI family is Apple's
 that need it are adapted for iOS 16's SwiftUI, and may not work.
 
 It needs iOS 16.0 to 16.7 on any chip, a rootful (`iphoneos-arm`), rootless (`iphoneos-arm64`) or RootHide (`iphoneos-arm64e`) jailbreak,
-ElleKit, and AppSync Unified. The names of the packages say which jailbreak they are for, not which chip. Only the iPhone X with iOS 16.7
+ElleKit 1.2 or later, and AppSync Unified. Older ElleKit breaks a system function on iOS 16 with an A12 or later, and adapted apps end at launch. The names of the packages say which jailbreak they are for, not which chip. Only the iPhone X with iOS 16.7
 has been tested; for the others it was checked that the code uses nothing they lack (`tweak/tests/instructions.py`, and the exports of iOS 16.0.3 and 16.1).
 The repository also carries ElleKit, so that Sileo can install it as a dependency: the author's official release, unmodified,
 with its license. It carried AppSync Unified too until 0.2.0. Other repositories have the same files under another package name

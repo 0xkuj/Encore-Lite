@@ -71,6 +71,29 @@
 "step.decrypting" = "正在解密…";
 "step.restoring" = "正在恢复原版…";
 
+"status.runs" = "可在此 iOS 上运行，无需补丁";
+"newer.row" = "可更新的 App";
+"newer.hint" = "你已安装、且最新版本需要更高版本 iOS 的 App。";
+"newer.header" = "最新版本需要更高版本的 iOS";
+"newer.footer" = "轻点 App 即可前往 App Store 更新。如果已开启自动更新，App Store 也可能会自行更新这些 App。下拉可重新检查。";
+"newer.loading" = "正在检查…";
+"newer.none" = "没有可更新的 App";
+"newer.failed" = "无法检查";
+"newer.missing" = "此 iOS 版本没有该功能。";
+"newer.silent" = "App Store 没有响应。下拉可重试。";
+"newer.ask" = "要更新 %@ 吗？";
+"newer.open" = "打开 App Store";
+"newer.needs" = "%@ → %@，需要 iOS %@";
+"newer.warning" = "当前版本为 %@。\n新版本为 %@，需要 iOS %@。\n\n1. 在 App Store 中轻点“更新”。\n2. Encore Lite 随后会自动为其打补丁，需要一两分钟。在此之前 App 无法打开。\n\n并非所有 App 打补丁后都能正常使用。当前版本会记录在“以前的版本”中。";
+"versions" = "以前的版本";
+"versions.id" = "%@（版本 ID %@）";
+"versions.row" = "%@ → %@，%@更新";
+"versions.now" = "当前：%@";
+"versions.before" = "\n以前：%@，截至 %@";
+"versions.copy" = "拷贝";
+"versions.none" = "还没有更新过的 App";
+"versions.footer" = "App 更新前的版本，包括手动和自动更新。版本 ID 是 App Store 为该版本分配的编号。";
+
 "files" = "文件";
 "files.stored" = "已存储的文件";
 "files.temporary" = "临时文件";

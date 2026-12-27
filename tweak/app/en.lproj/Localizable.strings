@@ -71,6 +71,29 @@
 "step.decrypting" = "Decrypting…";
 "step.restoring" = "Restoring…";
 
+"status.runs" = "Runs on this iOS, needs no patch";
+"newer.row" = "Apps You Can Update";
+"newer.hint" = "Apps you have whose latest version needs a newer iOS.";
+"newer.header" = "Latest version needs a newer iOS";
+"newer.footer" = "Tap an app to update it in the App Store. With automatic updates on, the App Store may also update these by itself. Pull down to look again.";
+"newer.loading" = "Checking…";
+"newer.none" = "Nothing to update";
+"newer.failed" = "Could not check";
+"newer.missing" = "This iOS has no such function.";
+"newer.silent" = "The App Store did not answer. Pull down to try again.";
+"newer.ask" = "Update %@?";
+"newer.open" = "Open App Store";
+"newer.needs" = "%@ → %@, needs iOS %@";
+"newer.warning" = "You have version %@.\nThe new version is %@ and needs iOS %@.\n\n1. Tap Update in the App Store.\n2. Encore Lite then patches it by itself, which takes a minute or two. It does not open before that.\n\nNot every app works after patching. The version you have now is noted under Previous Versions.";
+"versions" = "Previous Versions";
+"versions.id" = "%@ (version ID %@)";
+"versions.row" = "%@ → %@, %@";
+"versions.now" = "Now: %@";
+"versions.before" = "\nBefore: %@, until %@";
+"versions.copy" = "Copy";
+"versions.none" = "No app was updated yet";
+"versions.footer" = "The version each app had before it was updated, by you or automatically. The version ID is the App Store’s own number for that exact version.";
+
 "files" = "Files";
 "files.stored" = "Stored Files";
 "files.temporary" = "Temporary";

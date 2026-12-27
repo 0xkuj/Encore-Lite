@@ -111,21 +111,31 @@ def side_by_side(library):
     return out
 
 
+def outside_the_sandbox(program):
+    """A copy for RootHide, whose folder is one of apps: iOS gives a program there an app's sandbox unless it is signed like this."""
+    out = OUT / 'device/roothide' / program.name
+    out.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(program, out)
+    run('ldid', '-S' + str(HERE / 'package/widget-memory.plist'), out)
+    return out
+
+
 def job(label, program, **more):
     return plistlib.dumps(dict(Label=label, ProgramArguments=program, RunAtLoad=True, UserName='root', **more))
 
 
 def components(jailbreak, patcher, installer, launch, store, cellular, data):
     """Every file of the package: path below the jailbreak's root -> (contents, mode)."""
-    _number, root, embeds, system = jailbreak
+    number, root, embeds, system = jailbreak
     build = ROOT / 'build'
+    widgets = build / 'widget-memory/encore-widget-memory'
     beside = 'usr/lib/encore-lite/' if embeds else 'usr/lib/'      # the folder of EncoreApps16
     binaries = {
         # Each system's own half. Which one is used is decided on the phone (System.h).
         **ios16.programs(embeds, side_by_side), **ios17.programs(embeds),
         'usr/bin/encore-patch': patcher,
         'usr/libexec/encore-lite/decrypt': build / 'decrypt/ipadecrypt-helper-arm64',
-        'usr/libexec/encore-lite/widget-memory': build / 'widget-memory/encore-widget-memory',
+        'usr/libexec/encore-lite/widget-memory': outside_the_sandbox(widgets) if number == 2 else widgets,
         TWEAKS + 'EncoreInstaller.dylib': installer,
         TWEAKS + 'EncoreLaunch.dylib': launch,
         TWEAKS + 'EncoreStore.dylib': store,

@@ -870,7 +870,7 @@ static NSComparisonResult compareVersions(NSString *one, NSString *two) {
     });
 }
 - (void)load:(BOOL)again {
-    if (_loading || (!again && _when && _when.timeIntervalSinceNow > -1800)) return;
+    if (!again && (_loading || (_when && _when.timeIntervalSinceNow > -1800))) return;
     dlopen("/System/Library/PrivateFrameworks/AppStoreDaemon.framework/AppStoreDaemon", RTLD_LAZY);
     id store = [NSClassFromString(@"ASDSoftwareUpdatesStore") new]; NSObject *run = _run = [NSObject new];
     SEL reload = NSSelectorFromString(@"reloadFromServerWithCompletionBlock:"), get = NSSelectorFromString(@"getUpdatesWithCompletionBlock:");
@@ -1129,7 +1129,7 @@ static NSString *const kClear = @"logs";    // a request without an app
 - (void)switched {
     NSString *error = setSwitch(kOffFile, _switch.on);
     if (error) { [_switch setOn:reportsNewer() animated:YES]; [self tell:EL(@"error.setting") because:error]; }
-    if (_switch.on) [NewerVersions.shared load:NO];
+    [NewerVersions.shared load:YES];        // also when off: the App Store must not go on offering what it was given before
     [self.tableView reloadData];
 }
 - (void)showDecryptDay {

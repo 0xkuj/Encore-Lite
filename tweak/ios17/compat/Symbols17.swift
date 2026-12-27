@@ -61,5 +61,6 @@ extension SymbolEffectOptions {
         public static var continuous: Self { Self(count: nil) }
         public static func periodic(_ count: Int? = nil, delay: Double? = nil) -> Self { Self(count: count) }
     }
+    public static func `repeat`(_ behavior: SymbolEffectOptions.EncoreSymbols17::RepeatBehavior) -> SymbolEffectOptions { SymbolEffectOptions.default.repeat(behavior) }
     public func `repeat`(_ behavior: SymbolEffectOptions.EncoreSymbols17::RepeatBehavior) -> SymbolEffectOptions { behavior.count.map { self.repeat($0) } ?? self.repeating }
 }

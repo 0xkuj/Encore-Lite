@@ -4,7 +4,7 @@
 It is published at <https://repo.px86.dev>. The iOS 27 SwiftUI family is Apple's code, so it is not part of the package: apps
 that need it are adapted for iOS 16's SwiftUI, and may not work.
 
-It needs iOS 16.0 to 16.7 on any chip, a rootful (`iphoneos-arm`), rootless (`iphoneos-arm64`) or RootHide (`iphoneos-arm64e`) jailbreak,
+It needs iOS 16.0 to 16.7 on any chip (or iOS 17.0 to 17.3.1, rootless or RootHide: [IOS17.md](IOS17.md) has what is different there), a rootful (`iphoneos-arm`), rootless (`iphoneos-arm64`) or RootHide (`iphoneos-arm64e`) jailbreak,
 ElleKit, and AppSync Unified. The names of the packages say which jailbreak they are for, not which chip. Only the iPhone X with iOS 16.7
 has been tested; for the others it was checked that the code uses nothing they lack (`tweak/tests/instructions.py`, and the exports of iOS 16.0.3 and 16.1).
 The repository also carries ElleKit, so that Sileo can install it as a dependency: the author's official release, unmodified,
@@ -18,8 +18,8 @@ and compare it with `dpkg-query -W firmware`. Include both versions and the Sile
 The dependency error alone does not establish which iOS version is running.
 
 The full iOS 16 package asks Sileo for `firmware (>= 16.0)`. The [pre-install script](../tweak/package/preinst) checks the running kernel
-before unpacking and only accepts Darwin 22 (iOS 16). This lets an iOS 16 device with a higher reported firmware version
-reach the check. On iOS 17 or later Sileo may now download the package, but installation will still fail.
+before unpacking and only accepts Darwin 22 (iOS 16) and, rootless and on RootHide, Darwin 23.0 to 23.3 (iOS 17.0 to 17.3.1). This lets a device
+with a higher reported firmware version reach the check. On another iOS Sileo may download the package, but installation will still fail.
 
 ## What happens on iOS 16
 
@@ -170,6 +170,7 @@ the other, and these have to pass:
   `dyld_info` reads them.
 - `tweak/tests/relocate.py`: the paths of the libraries that are not in `/System` on rootful jailbreaks.
 - `tweak/tests/waiting.py`: which apps `EncoreLaunch` holds back.
+- `tweak/tests/system17.py`: whatever patched and exported apps take from the libraries for iOS 17.0 to 17.3 is in them.
 - `tweak/tests/parity_metallib.py`: every shader library, byte for byte.
 - `tweak/tests/parity_macho.py`: every binary of twelve apps, byte for byte before signing.
 - `tweak/tests/parity_device.py`: the same apps on the phone, with its own probe and system libraries. Some imports are bound

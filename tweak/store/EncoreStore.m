@@ -10,10 +10,10 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import "../Localization.h"
+#import "../System.h"
 #include <objc/message.h>
 #include <objc/runtime.h>
 #include <os/log.h>
-#include <sys/sysctl.h>
 #include <unistd.h>
 
 static NSString *const kSpoofOff    = @"/private/var/tmp/encore-installer.off";
@@ -349,7 +349,6 @@ static void begin(void) {
 }
 
 __attribute__((constructor)) static void start(void) {
-    char version[16] = {0}; size_t size = sizeof version - 1;
-    if (sysctlbyname("kern.osproductversion", version, &size, NULL, 0) || strncmp(version, "16.", 3)) return;
-    dispatch_async(dispatch_get_main_queue(), ^{ begin(); });
+    // NSProcessInfo only on the main queue: see begin().
+    dispatch_async(dispatch_get_main_queue(), ^{ if (ELSystemHere()) begin(); });
 }

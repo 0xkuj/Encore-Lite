@@ -6,6 +6,8 @@
 Output: build/tweak/dev.px86.encore-lite_<version>_<architecture>.deb. The architecture says what kind of jailbreak a package is
 for, not which chip: iphoneos-arm is rootful, iphoneos-arm64 rootless and iphoneos-arm64e RootHide. No Apple files go in;
 components() lists everything.
+
+One package for iOS 16 and 17.0 to 17.3: ios16/ and ios17/ have what is for one of them, and everything else here is shared.
 """
 import hashlib
 import io
@@ -22,12 +24,15 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 OUT = ROOT / 'build/tweak'
+sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT / 'scripts'))
 sys.path.insert(0, str(ROOT / 'scripts/modern/relink27'))
 import build_ios16_tbds  # noqa: E402
 import dsc  # noqa: E402
 import rewrite_app  # noqa: E402
 from apple_platform import target_platform  # noqa: E402
+from ios16 import parts as ios16  # noqa: E402
+from ios17 import parts as ios17  # noqa: E402
 
 PATCHER = [HERE / 'patcher' / n for n in ('metallib.cpp', 'fixups.cpp', 'rewrite.cpp', 'exports.cpp', 'ipa.cpp', 'main.mm')]
 FLAGS = ['-O2', '-Wall', '-Werror', '-Wno-missing-field-initializers', '-framework', 'Foundation', '-lz']
@@ -38,7 +43,6 @@ TIME = 1797984000      # fixed, so the same inputs give the same package
 # jobs name one of iOS's own files (RootHide's tools take every path inside the jailbreak's folder).
 JAILBREAKS = {'iphoneos-arm': (0, '', False, ''), 'iphoneos-arm64': (1, '/var/jb', True, ''), 'iphoneos-arm64e': (2, '', True, '/rootfs')}
 COMPAT = '/usr/lib/EncoreApps16.dylib'
-DATA = 'usr/share/encore-lite/'
 TWEAKS = 'Library/MobileSubstrate/DynamicLibraries/'
 
 
@@ -115,35 +119,20 @@ def components(jailbreak, patcher, installer, launch, store, cellular, data):
     """Every file of the package: path below the jailbreak's root -> (contents, mode)."""
     _number, root, embeds, system = jailbreak
     build = ROOT / 'build'
-    libraries = {
-        'usr/lib/EncoreApps16.dylib': build / 'mobile/EncoreApps16.dylib',
-        'usr/lib/swift/libswiftObservation.dylib': build / 'observation/libswiftObservation.dylib',
-        'usr/lib/swift/libswiftSynchronization.dylib': build / 'synchronization/libswiftSynchronization.dylib',
-        'usr/lib/swift/libswift_errno.dylib': build / 'swift-darwin/libswift_errno.dylib',
-        'usr/lib/swift/libswift_stdio.dylib': build / 'swift-darwin/libswift_stdio.dylib',
-        'usr/lib/swift/libswift_signal.dylib': build / 'swift-signal/libswift_signal.dylib',
-        'System/Library/Frameworks/ImagePlayground.framework/ImagePlayground': build / 'image-playground/ImagePlayground',
-        'System/Library/Frameworks/ContactProvider.framework/ContactProvider': build / 'contacts/ContactProvider',
-    }
-    beside = 'usr/lib/'             # the folder of EncoreApps16
-    if not embeds:                  # /System is read-only on some rootful jailbreaks (relocatedPaths in main.mm)
-        libraries = {('usr/lib/encore-lite/' + p.name if name.startswith('System/') else name): p for name, p in libraries.items()}
-    if embeds:                      # encore-patch copies them from one folder into the apps (kProvided in main.mm)
-        beside = 'usr/lib/encore-lite/'
-        libraries = {beside + p.name: side_by_side(p) for p in libraries.values()}
+    beside = 'usr/lib/encore-lite/' if embeds else 'usr/lib/'      # the folder of EncoreApps16
     binaries = {
-        **libraries,
+        # Each system's own half. Which one is used is decided on the phone (System.h).
+        **ios16.programs(embeds, side_by_side), **ios17.programs(embeds),
         'usr/bin/encore-patch': patcher,
         'usr/libexec/encore-lite/decrypt': build / 'decrypt/ipadecrypt-helper-arm64',
         'usr/libexec/encore-lite/widget-memory': build / 'widget-memory/encore-widget-memory',
-        TWEAKS + 'EncoreUIKit16.dylib': build / 'uikit/EncoreUIKit16.dylib',
         TWEAKS + 'EncoreInstaller.dylib': installer,
         TWEAKS + 'EncoreLaunch.dylib': launch,
         TWEAKS + 'EncoreStore.dylib': store,
         TWEAKS + 'EncoreCellular.dylib': cellular,
     }
     texts = {
-        TWEAKS + 'EncoreUIKit16.plist': ROOT / 'shims/uikit/EncoreUIKit16.plist',
+        **ios16.texts(data), **ios17.texts(embeds),
         TWEAKS + 'EncoreInstaller.plist': HERE / 'installer/EncoreInstaller.plist',
         TWEAKS + 'EncoreLaunch.plist': HERE / 'launch/EncoreLaunch.plist',
         TWEAKS + 'EncoreStore.plist': HERE / 'store/EncoreStore.plist',
@@ -152,7 +141,6 @@ def components(jailbreak, patcher, installer, launch, store, cellular, data):
         'usr/share/doc/encore-lite/THIRD_PARTY_NOTICES.md': ROOT / 'THIRD_PARTY_NOTICES.md',
         'usr/share/doc/encore-lite/ipadecrypt-LICENSE': ROOT / 'third_party/ipadecrypt-helper/LICENSE',
         **{'usr/share/doc/encore-lite/' + p.name: p for p in sorted((ROOT / 'docs/licenses').iterdir())},
-        **{DATA + p.name: p for p in sorted(data.iterdir())},
     }
     if os.environ.get('ENCORE_ORCA_PLUGIN'):
         orca = Path(os.environ['ENCORE_ORCA_PLUGIN'])
@@ -196,8 +184,9 @@ def archive(files):
 
 
 def package(architecture, files):
-    root = JAILBREAKS[architecture][1]
-    fill = lambda name: (HERE / 'package' / name).read_text().replace('@ARCHITECTURE@', architecture).replace('@ROOT@', root).replace(
+    root, embeds = JAILBREAKS[architecture][1:3]
+    systems, darwin = ('iOS 16 or iOS 17.0 to 17.3', '22.*|23.[0-3].*') if embeds else ('iOS 16', '22.*')
+    fill = lambda name: (HERE / 'package' / name).read_text().replace('@ARCHITECTURE@', architecture).replace('@ROOT@', root).replace('@SYSTEMS@', systems).replace('@DARWIN@', darwin).replace(
         '@STATE@', '/var/root/Library/encore-lite' if architecture == 'iphoneos-arm64' else '/var/lib/encore-lite')     # kState in main.mm
     files = {root.lstrip('/') + '/' * bool(root) + name: file for name, file in files.items()}
     for name, (data, _mode) in files.items():

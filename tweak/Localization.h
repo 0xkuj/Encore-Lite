@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #include <unistd.h>
+#import "System.h"
 
 // The control app owns the .strings tables. SpringBoard, the App Store and
 // encore-patch have different main bundles, so their messages travel with them.
@@ -64,7 +65,7 @@ static inline NSString *ELReason(NSString *reason) {
             @" is patched already": @" 已打过补丁",
             @" is not as the App Store delivered it": @" 与 App Store 原版不符",
             @" disappeared": @" 已不存在",
-            @" supports iOS 16 already": @" 已支持 iOS 16",
+            [NSString stringWithFormat:@" supports %@ already", ELSystemName()]: [NSString stringWithFormat:@" 已支持 %@", ELSystemName()],
             @" has no libraries of Encore Lite in it": @" 未包含 Encore Lite 兼容库",
             @" was reinstalled or updated since; nothing to restore": @" 已重新安装或更新，无法恢复",
             @" was only signed again, and does not open without that": @" 仅重新签名过，恢复后将无法打开",

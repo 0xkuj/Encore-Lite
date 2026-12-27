@@ -66,8 +66,9 @@ public protocol CameraCaptureIntent: SystemIntent {
     associatedtype AppContext: Decodable, Encodable
 }
 extension CameraCaptureIntent {
+    // `throws` is not in the symbol's name: without it the caller takes what is left in x20 for an error.
     public static var appContext: AppContext? {
-        get async { nil }
+        get async throws { nil }
     }
     public static func updateAppContext(_ appContext: AppContext?) async throws {}
 }

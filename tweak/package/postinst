@@ -15,6 +15,8 @@ for job in dev.encore.widget-memory dev.encore.patch; do
 done
 # Put the Encore Lite control app on the Home Screen.
 uicache -p "@ROOT@/Applications/EncoreLite.app" 2>/dev/null || uicache -a 2>/dev/null
+# iPhones made for mainland China ask for each app, but not for one a jailbreak installed.
+encore-patch network >/dev/null 2>&1 || true
 # SpringBoard loads EncoreLaunch when it starts: have Sileo offer to restart it.
 if [ -n "$CYDIA" ]; then
     set -- $CYDIA

@@ -54,8 +54,8 @@ def main():
     (here / 'have.txt').write_text('\n'.join(sorted(have)))
     sdk = ROOT / 'build/ios17/sdk.txt'
     if not sdk.exists():
-        base = Path(subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip())
-        sdk.write_text('\n'.join(sorted(every(p for d in ('System/Library/Frameworks', 'System/Library/SubFrameworks', 'usr/lib') for p in (base / d).rglob('*.tbd')))))
+        base = Path(subprocess.check_output(['xcrun', '--show-sdk-path'], text=True).strip())
+        sdk.write_text('\n'.join(sorted(every(p for d in ('System/iOSSupport', 'System/Library/Frameworks', 'System/Library/SubFrameworks', 'usr/lib') for p in (base / d).rglob('*.tbd') if not p.is_symlink()))))
     print(version, len(images), 'images', len(have), 'names')
 
 

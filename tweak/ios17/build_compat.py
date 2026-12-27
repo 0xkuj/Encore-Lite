@@ -14,6 +14,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent.parent / 'scripts')]
 import compat_symbols
+import mac_sdk
 from without_dups import without_dups
 from salvage import salvage, type_names
 
@@ -22,12 +23,11 @@ VERSION = sys.argv[1]
 REF = ROOT / 'build/ios17/ref' / VERSION
 SHIMS, OUT = ROOT / 'shims', REF / 'compat'
 SWIFT_SOURCES = ROOT / 'build/modern/swiftrt/swift-6.4.2/stdlib/public/core'
-SDK = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip()
-TARGET = 'arm64-apple-ios17.0'
-SWIFT = ['xcrun', 'swiftc', '-sdk', SDK, '-target', TARGET, '-O', '-wmo', '-enable-library-evolution', '-parse-as-library', '-suppress-warnings',
+TARGET = mac_sdk.target('17.0')
+SWIFT = ['xcrun', 'swiftc', *mac_sdk.SWIFT, '-target', TARGET, '-O', '-wmo', '-enable-library-evolution', '-parse-as-library', '-suppress-warnings',
          '-Xfrontend', '-disable-availability-checking', '-Xfrontend', '-disable-autolink-frameworks', '-Xfrontend',
          '-disable-cross-import-overlays']
-CLANG = ['clang', '-target', TARGET, '-isysroot', SDK, '-O2', '-w', '-DENCORE_SYSTEM=17']
+CLANG = ['clang', '-target', TARGET, *mac_sdk.CLANG, '-O2', '-w', '-DENCORE_SYSTEM=17']
 # name, sources, ABI module name (None: the names are given in the source), more flags
 MODULES = [
     ('EncoreConcurrency', ['subviews/Concurrency.swift'], None, []),
@@ -51,6 +51,7 @@ MODULES = [
     ('EncorePasskeys', ['missing/frameworks/Passkeys.swift'], 'AuthenticationServices', []),
     ('EncoreIntents', ['mobile/StoreKitTransactions.swift'], None, []),
     ('EncoreStoreAdditions', ['missing/uikit/StoreKitAdditions.swift'], None, []),
+    ('EncoreLockedCamera', ['../tweak/ios17/compat/LockedCamera17.swift'], 'LockedCameraCapture', []),
     ('EncoreParameterDefaults', ['intents/ParameterDefaults.swift'], None, []),
     ('EncoreParameters', ['intents/Parameters.swift'], None, []),
     ('EncoreIntentFiles', ['intents/Files.swift'], None, []),
@@ -97,6 +98,8 @@ DEDUPED = {
 }
 # iOS 17.0 makes a picture of a resource itself, whose name and bundle are its own business. Pattern -> replacement; each has to be found.
 EDITS = {
+    # The library for iOS 16 has IndexedEntity itself; here it is the system's.
+    'intents/Spotlight.swift': [(r'import CoreSpotlight\n', 'import AppIntents\nimport CoreSpotlight\n')],
     'missing/uikit/UIKitSwift.swift': [(r'(?s)// MARK: - UIPresentationController\.traitOverrides.*?(?=\n// MARK:)', '')],
     # `tag` and `task` of the SDK are inlined and make these very types. Only a branch for a newer iOS shows one: others need the name.
     'subviews/MobileModifiers.swift': [(r'content\.tag\(tag\)', 'content'), (r'content\.task\([^\n]*, action\)', 'content')],
@@ -130,7 +133,7 @@ SALVAGED = [
     ('EncoreMore17', ['../tweak/ios17/compat/More17.swift'], 'SwiftUI', []),
     ('EncoreWidgets17', ['../tweak/ios17/compat/MoreWidgets17.swift'], 'WidgetKit', []),
     ('EncoreStdlib17', ['missing/runtime/StdlibInternals.swift'], 'Swift', []),
-    *(('Encore' + n, ['../tweak/ios17/compat/%s.swift' % n], abi, []) for n, abi in (('Symbols17', 'Symbols'), ('Intents17', 'AppIntents'), ('CoreML17', 'CoreML'), ('Vision17', 'Vision'),
+    *(('Encore' + n, ['../tweak/ios17/compat/%s.swift' % n], abi, []) for n, abi in (('Symbols17', 'Symbols'), ('StoreKit17', 'StoreKit'), ('Intents17', 'AppIntents'), ('CoreML17', 'CoreML'), ('Vision17', 'Vision'),
       ('Extensions17', 'ExtensionFoundation'), ('Health17', 'HealthKit'), ('Authentication17', 'LocalAuthentication'), ('Location17', 'CoreLocation'))),
     ('EncoreFinance17', ['../tweak/ios17/compat/Finance17.swift'], 'FinanceKit', []),
     ('EncoreSmall17', ['../tweak/ios17/compat/Small17.swift'], None, []),
@@ -154,12 +157,12 @@ SALVAGED = [
 ]
 CSOURCES = ['mobile/LocalAuthPolicy.m', 'mobile/ControlTaps.m', 'mobile/SymbolNames.m', 'mobile/ImageAsset.m', 'mobile/NewerInitializers.m', 'mobile/ExecutorCheck.c',
             'mobile/TaskLocalValues.c', 'mobile/BNNSGraph.c', 'mobile/MetalVersions.m', 'mobile/RetargetMetallib.cpp', 'mobile/HostHitTest.m', 'mobile/SystemGesture.c', 'missing/swiftui/Popover.c', 'missing/swiftui/Popover.s', '../tweak/ios17/compat/Period17.c', '../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/NewerSystem.c', 'mobile/ActivityKitRequest.s', 'missing/runtime/TaskEntries.c', 'missing/runtime/DeinitOnExecutor.c', 'missing/runtime/StartOnMainActor.c', '../tweak/ios17/compat/Glyph17.m', '../tweak/ios17/compat/WebCredentials17.m',
-            'missing/small/ToolPicker.m', 'mobile/AsyncIteratorThunk.s', 'mobile/AsyncIteratorThunkSize.c', 'mobile/AssociatedWitness.c', 'mobile/NewerConstants.m', 'mobile/NewerFunctions.m',
+            'missing/small/ToolPicker.m', 'mobile/AsyncIteratorThunk.s', 'mobile/AsyncIteratorThunkSize.c', '../tweak/ios17/compat/AssociatedWitness17.c', 'mobile/NewerConstants.m', 'mobile/NewerFunctions.m',
             'mobile/MissingFunctions.c', 'mobile/MissingFunctionThunks.s', 'mobile/MissingData.c', 'mobile/MissingClasses.m', 'missing/frameworks/Smaller.c',
             'missing/runtime/Descriptors.s', 'runtime/compat.c', 'missing/uikit/UIKitClasses.m', 'missing/uikit/ServiceClasses.m', 'missing/uikit/AVClasses.m',
-            'mobile/HealthTypes.m', 'missing/frameworks/VisionBridge.m', 'missing/runtime/ExecutorWitness.c', 'mobile/OSVersion.m', 'mobile/UIKitSelectors.m', 'mobile/AppSelectorGaps.m', '../tweak/ios17/compat/WebCallback.m', '../tweak/ios17/compat/StaticArrays17.c', '../tweak/ios17/compat/Descriptors17.s', '../tweak/ios17/compat/Finance17.c', '../tweak/ios17/compat/Encore17.c']
+            'mobile/HealthTypes.m', 'missing/frameworks/VisionBridge.m', 'missing/runtime/ExecutorWitness.c', 'mobile/OSVersion.m', 'mobile/UIKitSelectors.m', 'mobile/AppSelectorGaps.m', '../tweak/ios17/compat/WebCallback.m', '../tweak/ios17/compat/SearchTab17.m', '../tweak/ios17/compat/Resolvers17.s', '../tweak/ios17/compat/StaticArrays17.c', '../tweak/ios17/compat/Descriptors17.s', '../tweak/ios17/compat/ModelContainer17.s', '../tweak/ios17/compat/Finance17.c', '../tweak/ios17/compat/Encore17.c']
 # Linked whatever is wanted: they work by themselves.
-ALWAYS = ['../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/MissingFunctions.c', 'mobile/MissingData.c', 'mobile/MissingClasses.m', 'runtime/compat.c', 'mobile/AssociatedWitness.c', 'mobile/AsyncIteratorThunk.s',
+ALWAYS = ['../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/MissingFunctions.c', 'mobile/MissingData.c', 'mobile/MissingClasses.m', 'runtime/compat.c', '../tweak/ios17/compat/AssociatedWitness17.c', 'mobile/AsyncIteratorThunk.s',
           'mobile/AsyncIteratorThunkSize.c', 'mobile/MissingFunctionThunks.s', 'mobile/UIKitSelectors.m', 'mobile/AppSelectorGaps.m', 'mobile/OSVersion.m',
           '../tweak/ios17/compat/WebCallback.m', 'mobile/LocalAuthPolicy.m', 'mobile/HostHitTest.m', 'mobile/ControlTaps.m', 'mobile/SystemGesture.c',
           'mobile/SymbolNames.m', 'mobile/ImageAsset.m', 'mobile/NewerInitializers.m', 'mobile/MetalVersions.m',
@@ -198,7 +201,7 @@ def defined_names(path):        # also those that only are another name of somet
 
 def pack_names(run, objects):       # compat/PackNames17.cpp with a private copy of Swift's demangler
     swift, out, parts = SWIFT_SOURCES.parents[2], OUT / 'PackNames17.o', []
-    cxx = ['clang++', '-std=c++17', '-O2', '-w', '-fno-exceptions', '-fno-rtti', '-target', TARGET, '-isysroot', SDK, '-DNDEBUG', '-fvisibility=hidden',
+    cxx = ['clang++', '-std=c++17', '-O2', '-w', '-fno-exceptions', '-fno-rtti', '-target', TARGET, *mac_sdk.CLANG, '-DNDEBUG', '-fvisibility=hidden',
            '-fvisibility-inlines-hidden', '-ffile-prefix-map=%s/=' % ROOT, '-DSWIFT_INLINE_NAMESPACE=__encore', '-DSWIFT_RUNTIME_STDLIB_INTERNAL',
            '-DSWIFT_TARGET_LIBRARY_NAME=swiftRuntimeCore', '-D__SWIFT_CURRENT_DYLIB=swiftCore', '-I', ROOT / 'scripts/modern/swiftrt/proto/gen',
            *(a for f in ('include', 'stdlib/public/SwiftShims', 'stdlib/public/runtime', 'stdlib/include') for a in ('-I', swift / f)), '-c']
@@ -218,9 +221,13 @@ def main():
     have17, sdk = (set(p.read_text().split('\n')) for p in (REF / 'have.txt', ROOT / 'build/ios17/sdk.txt'))
     # What real apps name, and what iOS 18.6 has: the SDK's stubs leave many names out.
     wanted |= {l.split()[0] for l in (SHIMS / 'missing/wanted.txt').read_text().splitlines() if l.strip()}
-    newer = REF.parent / '18.6/have.txt'
-    exists18 = set(newer.read_text().split('\n')) if newer.exists() else set()
-    def source(s):
+    wanted |= set((HERE / 'sdk-names.txt').read_text().split())         # which the SDK of iOS lists and the Mac's does not
+    exists18 = set((REF.parent / '18.6/have.txt').read_text().split('\n'))
+    def source(s):          # @State is a macro in the SDK, and its plug-in comes with Xcode only. The type under it does the same.
+        path = edited(s); text = path.read_text(); plain = re.sub(r'@State\b', '@EncorePlainState', text)
+        if plain == text: return path
+        path = OUT / ('plain_' + s.replace('/', '_')); path.write_text(plain + '\nfileprivate typealias EncorePlainState = SwiftUI.State\n'); return path
+    def edited(s):
         if s not in DEDUPED and s not in EDITS: return SHIMS / s
         module, home = next((n.split('@')[0], a) for n, ss, a, _ in MODULES + SALVAGED if s in ss)
         path = OUT / ('deduped_' + s.replace('/', '_')); text = without_dups((SHIMS / s).read_text(), module, home, DEDUPED.get(s, ()))
@@ -254,7 +261,7 @@ def main():
             text = (SWIFT_SOURCES / path.name).read_text()
             path.write_text(text.replace('subranges.ranges.enumerated().reversed()', 'Array(subranges.ranges.enumerated()).reversed()'))
         objects['RangeSet'] = OUT / 'RangeSet.o'
-        jobs.append(pool.submit(run, 'RangeSet', ['xcrun', 'swiftc', '-target', 'arm64-apple-ios26.0', '-sdk', SDK, '-enable-upcoming-feature', 'ConciseMagicFile', '-parse-as-library', '-module-name', 'EncoreRangeSet', '-module-abi-name', 'Swift',
+        jobs.append(pool.submit(run, 'RangeSet', ['xcrun', 'swiftc', '-target', mac_sdk.target('26.0'), *mac_sdk.SWIFT, '-enable-upcoming-feature', 'ConciseMagicFile', '-parse-as-library', '-module-name', 'EncoreRangeSet', '-module-abi-name', 'Swift',
             '-O', '-wmo', '-enable-library-evolution', '-enable-builtin-module', '-suppress-warnings', '-Xfrontend', '-disable-availability-checking',
             *(f for v in ('5.9', '6.0', '6.1', '6.2') for f in ('-Xfrontend', '-define-availability', '-Xfrontend', 'SwiftStdlib %s:iOS 17.0' % v)),
             '-emit-object', ROOT / 'scripts/modern/swiftrt/proto/StdlibInternals.swift', *ranges, SHIMS / 'missing/runtime/RangeSetOperations.swift', '-o', objects['RangeSet']]))
@@ -310,6 +317,9 @@ def main():
     views = OUT / 'EncoreViews_own.o'; views.write_bytes(objects['EncoreViews'].read_bytes()); objects['EncoreViews'] = views      # the other is kept for next time
     compat_symbols.keep_system_names(views)
     aliases = dict(reversed(l.split()) for l in (SHIMS / 'mobile/aliases.txt').read_text().splitlines() if l.strip())      # source -> name
+    # Our type for a variadic one of iOS 18, under its names (compat/Resolvers17.s has the function that goes with it).
+    ours, theirs = '_$s10AppIntents27EncoreResolverSpecificationV', '_$s10AppIntents28ResolverSpecificationBuilderO0D0V'
+    aliases.update({ours + 'Ma': theirs + 'Ma', ours + 'Mn': theirs + 'Mn', ours + 'AA0dE0AAMc': theirs + 'yx_qd__qd_0_qd_0_Qp_QPGAA0cD0AAMc'})
     # A function that returns `some` has a descriptor, which @_silgen_name does not rename: it is told by the function's own name.
     opaque, mapped = {}, {}         # the second: functions named in a comment, as the compiler takes them for the SDK's
     for s in (s for _, ss, _, _ in MODULES + SALVAGED for s in ss):
@@ -362,7 +372,9 @@ def main():
     spelled = 0
     for s, text in readable(lacking).items():
         text = same(text)
-        if s in provided or text not in plain or plain[text] in alias: continue
+        # Of a class there are two: fC, which makes the object, and fc, which gets it. An extension's fC reads like the class's fc.
+        if text not in plain: text = text.replace('.__allocating_init(', '.init(', 1)
+        if s in provided or text not in plain or plain[text] in alias or s[-2:] == 'fc' != plain[text][-2:]: continue
         alias[plain[text]] = s; provided[s] = provided[plain[text]]; spelled += 1
     print('told by their text', spelled)
     # Apps call the methods of a class through dispatch thunks. A method added to a class the system has is an extension's, which has none, but
@@ -398,9 +410,12 @@ def main():
     (OUT / 'exports').write_text('\n'.join(have + [s for s in [*FORCED, *REPLACED.values(), *OWN, *STANDINS] if s not in have]) + '\n')
     (OUT / 'aliases').write_text(''.join('%s %s\n' % (a, b) for a, b in [*alias.items(), *((m, s) for s, m in thunks.items())] if b in have or b in REPLACED.values()))
     frameworks = 'CoreLocation Foundation Combine UIKit CoreGraphics StoreKit AppIntents WidgetKit SwiftUI HealthKit AuthenticationServices Contacts CryptoKit AVFoundation CoreMedia ImageIO IOSurface VideoToolbox Metal QuartzCore Charts Translation AVKit Accessibility PencilKit PassKit Symbols Accelerate ExtensionFoundation CoreSpotlight Network Security _AppIntents_SwiftUI _AVKit_SwiftUI _AuthenticationServices_SwiftUI _MapKit_SwiftUI MapKit VisionKit Vision CoreML LocalAuthentication UniformTypeIdentifiers CoreTransferable WebKit ShazamKit Photos JavaScriptCore SwiftData CoreData TipKit CoreText ActivityKit Intents MediaPlayer AudioToolbox CoreAudio CoreVideo QuickLook PhotosUI ContactsUI EventKit UserNotifications BackgroundTasks CoreBluetooth SpriteKit SceneKit ARKit RealityKit GameKit NaturalLanguage Speech CloudKit CoreMotion CoreImage AVFAudio'.split()
-    link = ['xcrun', 'swiftc', '-sdk', SDK, '-target', TARGET, '-emit-library', '-o', OUT / 'EncoreApps17.dylib', *[objects[n] for n in sorted(use)],
-            '-Xlinker', '-install_name', '-Xlinker', '/usr/lib/EncoreApps16.dylib', '-Xlinker', '-exported_symbols_list', '-Xlinker', OUT / 'exports', '-Xlinker', '-alias_list', '-Xlinker', OUT / 'aliases',
-            '-Xlinker', '-dead_strip', '-Xlinker', '-dead_strip_dylibs', '-lc++', '-licucore', *(f for n in frameworks for f in ('-Xlinker', '-weak_framework', '-Xlinker', n))]
+    linked = [mac_sdk.as_ios(objects[n], OUT / ('ios_' + objects[n].name)) for n in sorted(use)]
+    # Swift asks by another name whether the system is new enough in code for Catalyst, which iOS does not have.
+    _, code, error = run('Version', ['clang', '-target', 'arm64-apple-ios17.0', '-c', SHIMS / 'subviews/Version.s', '-o', OUT / 'Version.o'])
+    if code: sys.exit(error)
+    link = mac_sdk.link_library(OUT / 'EncoreApps17.dylib', [*linked, OUT / 'Version.o'], '/usr/lib/EncoreApps16.dylib', '17.0', REF / 'tbds', REF.parent / '18.6/tbds', frameworks,
+                                ['-exported_symbols_list', OUT / 'exports', '-alias_list', OUT / 'aliases'])
     _, code, error = run('link', link)
     print('linked' if not code else 'LINK FAILED\n' + error[-6000:], len(have), 'names from', len(use), 'sources')
     if not code:            # a hidden one is not exported although it is asked for, and an app would get NULL
@@ -411,13 +426,15 @@ def main():
     # iOS 18 split these off libswiftDarwin, which iOS 17.0 has whole.
     darwin = REF / 'tbds/libswiftDarwin.dylib.tbd'
     split = set()
+    _, empty, error = run('empty', ['clang', '-target', 'arm64-apple-ios17.0', '-x', 'c', '-c', '/dev/null', '-o', OUT / 'empty.o'])
+    if empty: sys.exit(error)
     for leaf in ('libswift_errno', 'libswift_stdio', 'libswift_signal'):
-        name, code2, error = run(leaf, ['clang', '-target', TARGET, '-isysroot', SDK, '-dynamiclib', '-nostdlib', '-x', 'c', '/dev/null', '-x', 'none', '-o', OUT / (leaf + '.dylib'),
-                                       '-install_name', '/usr/lib/swift/%s.dylib' % leaf, '-Wl,-reexport_library,%s' % darwin, '-lSystem'])
+        name, code2, error = run(leaf, ['xcrun', 'ld', '-dylib', '-arch', 'arm64', '-platform_version', 'ios', '17.0', mac_sdk.SDK_VERSION, OUT / 'empty.o', '-o', OUT / (leaf + '.dylib'),
+                                       '-install_name', '/usr/lib/swift/%s.dylib' % leaf, '-reexport_library', darwin, REF / 'tbds/libSystem.B.dylib.tbd'])
         if code2: print('LINK FAILED', leaf, error[-600:]); code = code or code2
     whole = set(re.findall(r"_\$s[\w$]+", darwin.read_text()))
     for n in (1, 2, 3):
-        split |= whole & {'_' + x.lstrip('_') for x in re.findall(r"_\$s[\w$]+", (Path(SDK) / ('usr/lib/swift/libswift_DarwinFoundation%d.tbd' % n)).read_text())}
+        split |= whole & {'_' + x.lstrip('_') for x in re.findall(r"_\$s[\w$]+", (Path(mac_sdk.SDK) / ('usr/lib/swift/libswift_DarwinFoundation%d.tbd' % n)).read_text())}
     data = OUT / 'data'; data.mkdir(exist_ok=True)
     (data / 'split-overlays.txt').write_text('\n'.join(sorted(split)) + '\n')
     (data / 'forced.txt').write_text('\n'.join([*FORCED, *REPLACED.values(), *OWN]) + '\n')

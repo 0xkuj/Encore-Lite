@@ -1385,6 +1385,8 @@ static NSString *const kClear = @"logs";    // a request without an app
         [sheet addAction:[UIAlertAction actionWithTitle:EL(@"apps.open") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { openApp(identifier); }]];
     if ([@[@"waiting", @"restored", @"failed"] containsObject:state])
         [sheet addAction:[UIAlertAction actionWithTitle:EL(@"apps.patch") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [self ask:identifier to:@"adapt"]; }]];
+    if ([state isEqual:@"runs"])
+        [sheet addAction:[UIAlertAction actionWithTitle:EL(@"apps.patchAnyway") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [self ask:identifier to:@"adapt"]; }]];
     if ([state isEqual:@"patched"] && [app[@"libraries"] boolValue])         // not on rootful: all apps share the package's
         [sheet addAction:[UIAlertAction actionWithTitle:EL(@"apps.libraries") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [self ask:identifier to:@"libraries"]; }]];
     if ([state isEqual:@"outdated"])

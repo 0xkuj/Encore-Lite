@@ -678,6 +678,14 @@ std::set<std::string> encore_required(const Bytes &original) {
     return out;
 }
 
+bool encore_lacks(const Bytes &original, ExportSource &sys) {
+    ImportTable info;
+    try { info = encore_parse_imports(original); } catch (const std::runtime_error &) { return false; }
+    for (auto &e : info.entries)
+        if (!e.weak && e.ordinal >= 1 && e.ordinal <= info.libraries.size() && isSystem(e.library) && sys.listed(e.library) && !sys.has(e.library, e.name)) return true;
+    return false;
+}
+
 bool encore_needs_rewrite(const Bytes &original, const RewriteSettings &S, const Findings &found, ExportSource &sys) {
     ImportTable info;
     try {

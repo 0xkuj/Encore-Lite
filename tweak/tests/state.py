@@ -18,7 +18,7 @@ TOOL = Path(__file__).resolve().parents[2] / 'build/tweak/host/encore-patch'
 
 class Phone:
     def __init__(self, root, system='16'):
-        self.root, self.system = root, system
+        self.root, self.system, self.more = root, system, {}
         self.apps, self.state = root / 'var/containers/Bundle/Application', root / 'var/lib/encore-lite'
         self.choices, self.log = root / 'private/var/tmp/encore-choices', root / 'var/log/encore-patch.log'
         for p in (self.apps / '.jbroot-0123', self.state.parent, self.choices.parent, self.log.parent):
@@ -29,7 +29,7 @@ class Phone:
         began = time.time()
         with self.log.open('a') as log:
             self.code = subprocess.run([TOOL, 'auto'], stdout=log, stderr=log, timeout=50,
-                                       env={**os.environ, 'ENCORE_TEST_ROOT': str(self.root), 'ENCORE_SYSTEM': self.system}).returncode
+                                       env={**os.environ, 'ENCORE_TEST_ROOT': str(self.root), 'ENCORE_SYSTEM': self.system, **self.more}).returncode
         return time.time() - began > 3.5
 
     def app(self, uuid, program=True):
@@ -157,8 +157,57 @@ def late(phone):
     quiet(phone, 'after waiting')
 
 
+def libraries(phone):
+    """An app for an old iOS is listed if a library in it was built for a newer one than this and cannot start without what this one lacks."""
+    stub = phone.root / 'System.tbd'
+    stub.write_text("--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-ios ]\ninstall-name: '/usr/lib/libSystem.B.dylib'\nexports:\n"
+                    "  - targets: [ arm64-ios ]\n    symbols: [ _encore_not_there, _getpid, dyld_stub_binder ]\n...\n")
+    code = {'lacks': 'int encore_not_there(void); int f(void) { return encore_not_there(); }', 'has': 'int getpid(void); int f(void) { return getpid(); }',
+            'weak': 'int encore_not_there(void) __attribute__((weak_import)); int f(void) { return encore_not_there ? 1 : 0; }'}
+    for name, version in (('lacks', '99.0'), ('has', '99.0'), ('weak', '99.0'), ('old', '15.0')):
+        path = phone.app(name)
+        info = plistlib.loads((path / 'Info.plist').read_bytes())
+        (path / 'Info.plist').write_bytes(plistlib.dumps({**info, 'MinimumOSVersion': '15.0'}))
+        framework = path / 'Frameworks/Kit.framework'
+        framework.mkdir(parents=True)
+        (framework / 'Info.plist').write_bytes(plistlib.dumps({'CFBundleExecutable': 'Kit'}))
+        (framework / 'Kit.c').write_text(code.get(name, code['lacks']))
+        subprocess.run(['clang', '-target', 'arm64-apple-ios' + version, '-dynamiclib', '-nostdlib', '-isysroot', '/', framework / 'Kit.c', stub, '-o', framework / 'Kit'], check=True, capture_output=True)
+    whole(phone, 'libraries')
+    listed = {a['id']: a for a in plistlib.loads((phone.state / 'status.plist').read_bytes())}
+    assert set(listed) == {'com.example.lacks'} and listed['com.example.lacks']['minimum'] == '99.0', listed
+    waits = plistlib.loads((phone.choices.parent / 'encore-launch.plist').read_bytes())['waits']
+    assert [Path(p).parent.name for p in waits] == ['lacks'], waits
+
+
+def anyway(phone):
+    """An app that runs without a patch is left as it is, unless that is asked for or it was patched before (HEPIQ, which lost its patch in an update)."""
+    phone.more = {'ENCORE_TEST_IOS': '16.7' if phone.system == '16' else '17.3'}
+    path = phone.app('A')
+    (path / 'Info.plist').write_bytes(plistlib.dumps({**plistlib.loads((path / 'Info.plist').read_bytes()), 'MinimumOSVersion': '18.0'}))
+
+    def state():
+        return {a['id']: a['state'] for a in plistlib.loads((phone.state / 'status.plist').read_bytes())}['com.example.a']
+
+    whole(phone, 'first')
+    assert state() == 'runs' and 'decrypting' not in phone.log.read_text()
+    (phone.choices / 'com.example.a').write_text('adapt')
+    whole(phone, 'asked for')           # as far as it gets here: there is no helper that decrypts
+    error = plistlib.loads((phone.state / 'result.plist').read_bytes())['com.example.a']['error']
+    assert error.startswith('decryption failed') and state() == 'runs', (error, state())
+    record = phone.state / 'apps/com.example.a/record.plist'
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_bytes(plistlib.dumps({'path': 'of the version before', 'version': '0', 'files': [], 'embedded': [], 'decrypted': False}))
+    (phone.state / 'failures.plist').unlink()       # of asking: it counts as three tries
+    tried = phone.log.read_text().count('decrypting')
+    phone.program(path)
+    os.utime(path)
+    whole(phone, 'patched before')
+    assert state() in ('waiting', 'failed') and phone.log.read_text().count('decrypting') > tried, state()
+
+
 def main():
-    cases = [(c, '16') for c in (nowhere, itself, somewhere, a_file, impossible, arrival, replaced, asked, later)] + [(c, '17') for c in (nowhere, late, arrival)]
+    cases = [(c, '16') for c in (anyway, libraries, nowhere, itself, somewhere, a_file, impossible, arrival, replaced, asked, later)] + [(c, '17') for c in (nowhere, late, arrival, anyway)]
 
     def one(case):
         with tempfile.TemporaryDirectory(prefix='encore-state') as d:

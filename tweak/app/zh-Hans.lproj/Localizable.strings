@@ -34,6 +34,7 @@
 "apps.retry" = "\n稍后会自动重试。";
 "apps.open" = "打开";
 "apps.patch" = "打补丁";
+"apps.patchAnyway" = "仍然打补丁";
 "apps.libraries" = "重新安装兼容库";
 "apps.update" = "更新补丁";
 "apps.restore" = "恢复 App Store 原版";

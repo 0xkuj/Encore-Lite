@@ -80,6 +80,8 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &settings, cons
                            bool widget, RewriteReport &report);
 // What a program cannot start without, as "library<tab>name": its strong imports from iOS. Also of an encrypted one.
 std::set<std::string> encore_required(const Bytes &original);
+// Whether this system, as it is, lacks something the image cannot start without. Also of an encrypted one.
+bool encore_lacks(const Bytes &original, ExportSource &exports);
 // Whether the image has a strong import iOS 16 lacks, so it genuinely has to be rewritten. Reads only the import tables, which
 // are never in the encrypted range, so it answers for an image that is still encrypted. One without imports answers false.
 bool encore_needs_rewrite(const Bytes &original, const RewriteSettings &settings, const Findings &found, ExportSource &exports);

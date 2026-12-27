@@ -34,6 +34,7 @@
 "apps.retry" = "\nIt will be tried again by itself.";
 "apps.open" = "Open";
 "apps.patch" = "Patch";
+"apps.patchAnyway" = "Patch Anyway";
 "apps.libraries" = "Reinstall Libraries";
 "apps.update" = "Update Patch";
 "apps.restore" = "Restore App Store Version";

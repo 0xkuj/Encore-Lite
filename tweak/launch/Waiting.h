@@ -51,7 +51,7 @@ static NSString *encoreFailure(NSString *app, NSString *state) {
 
 static BOOL encoreWaitsOn(NSString *app, NSString *state, NSString *marks, uint32_t host) {
     if (![app containsString:@"/containers/Bundle/Application/"]) return NO;
-    NSArray *left = [NSDictionary dictionaryWithContentsOfFile:state][@"left"];
+    NSDictionary *said = [NSDictionary dictionaryWithContentsOfFile:state]; NSArray *left = said[@"left"], *waits = said[@"waits"];
     if (![left isKindOfClass:NSArray.class]) return NO;
     NSString *(^plain)(NSString *) = ^(NSString *path) { return [path hasPrefix:@"/private/"] ? [path substringFromIndex:8] : path; };
     for (NSString *path in left) if ([path isKindOfClass:NSString.class] && [plain(path) isEqual:plain(app)]) return NO;
@@ -67,6 +67,8 @@ static BOOL encoreWaitsOn(NSString *app, NSString *state, NSString *marks, uint3
     if (!encrypted && replaced && ![plain(replaced) isEqual:plain(app)]) return YES;
     if (required >= (26u << 16)) return NO;             // encrypted in a way iOS 16 cannot open: nobody will patch it
     // Keep this in sync with installedApps in patcher/main.mm.
+    // Except for those whose libraries need a newer iOS, or that were patched before: it names them.
+    if ([waits isKindOfClass:NSArray.class]) for (NSString *path in waits) if ([path isKindOfClass:NSString.class] && [plain(path) isEqual:plain(app)]) return encrypted;
     if (built && built <= host) return NO;
     return encrypted && required > host;
 }

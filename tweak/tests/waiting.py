@@ -56,13 +56,15 @@ with tempfile.TemporaryDirectory() as folder:
         'later patch': (app('patch', '16.3.2', program(1, built=16, minor=3, patch=2)), 1),
         'same binary minimum': (app('thin', '16.4', program(1, built=16, minor=3, patch=1)), 0),
         'bad minor': (app('bad', '16.bad'), 0),
+        'its libraries need more': (app('libraries', '16.0', program(1, built=16)), 1), 'the same, thinned for 18': (app('thinned', code=program(1, built=16)), 1),
+        'the same, patched': (app('done', '16.0', program(0, built=16)), 0), 'the same, given up': (app('up', '16.0', program(1, built=16)), 0),
         'Apple redownload': (app('connect', '17', identifier='com.apple.AppStoreConnect'), 0),
     })
     state, marks = work / 'state.plist', work / 'marks'
     marks.mkdir()
     (marks / 'marked').touch()
     (marks / 'replaced').write_text(str(root / 'q/App.app'))
-    state.write_bytes(plistlib.dumps({'left': [str(root / n / 'App.app') for n in 'grs'] + [5], 'failed': {str(root / 'r/App.app'): 'why', str(root / 's/App.app'): 'why'}}))
+    state.write_bytes(plistlib.dumps({'left': [str(root / n / 'App.app') for n in ('g', 'r', 's', 'up')] + [5], 'waits': [5] + [str(root / n / 'App.app') for n in ('libraries', 'thinned', 'done', 'up')], 'failed': {str(root / 'r/App.app'): 'why', str(root / 's/App.app'): 'why'}}))
 
     def answers(state):
         return subprocess.run([work / 'waits', state, marks, *(p for p, _ in cases.values())], capture_output=True, text=True, check=True).stdout.split()

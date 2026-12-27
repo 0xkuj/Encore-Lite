@@ -64,6 +64,13 @@ run saw (`seen` in the state folder) and ends without writing anything when noth
 0.5.3, a run that could not begin started the next one by logging that, every ten seconds. A state folder that is a link to nowhere, or a file, is
 renamed to `encore-lite.broken` and made anew; the log says where the link led (issue 110). `tweak/tests/state.py` checks both.
 
+Which apps need a patch does not only depend on the iOS they ask for. The App Store tailors an app to the iOS that the phone reports and writes that into
+its Info.plist, although the program may have been built for an older one and run as it is. But a program can say iOS 16 while libraries in the app were built
+for iOS 17 and cannot start without it: HEPIQ ends as it is opened, on any iPhone with iOS 16. Since 0.5.5 an app whose program is for this iOS, or an
+older one, is patched if a library in it was built for a newer one and needs a name this iOS lacks (`librariesNeed` in `main.mm`). Others are listed as
+"needs no patch", with "Patch Anyway" in their menu. An app that has a record was patched before and stays patched, through updates of the app and of
+the package. Before 0.5.5 updating the package on iOS 17 put the App Store's files of such an app back and then refused to patch it.
+
 iOS keeps for each app whether it may use Wi-Fi and mobile data, in `/var/preferences/com.apple.networkextension.plist` (`WiFiBehavior` and
 `CellularBehavior`: 1 is no, 2 is yes). iPhones made for mainland China, and perhaps others, start with no and ask when an app is opened, but not
 for one a jailbreak installed: the control app could not reach the App Store. iOS also forgets the answer whenever the app is registered again, as

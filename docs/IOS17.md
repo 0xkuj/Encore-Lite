@@ -48,7 +48,8 @@ the memory limit, Buffer's widget ends in SwiftUI, and features that need a whol
 ## What differs from iOS 16
 
 - **Crash reporters are refused from 17.2 on.** Since iOS 17.2 the kernel can end an app whose crash reporter asks for its exceptions the usual
-  way; Claude was gone at launch. `compat/ExceptionPorts17.c` answers such a request with an error, only in the libraries for 17.2 and 17.3.
+  way; Claude was gone at launch. `compat/ExceptionPorts17.c` does nothing for such a request and says it worked, only in the libraries for 17.2 and 17.3.
+  An error made Microsoft Teams give back ports it never had, which ends an app too.
 - **A library for each system.** 17.0, 17.1, 17.2 and 17.3 each have their own `EncoreApps16.dylib` (the name the shims look for). iOS 17
   already has much of what iOS 16 lacks, such as Observation and SwiftData, and a type that exists twice breaks apps, so a library
   never has a type its system has.

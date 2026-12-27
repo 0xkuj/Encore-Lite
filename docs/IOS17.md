@@ -1,14 +1,17 @@
 # iOS 17
 
-`dev.px86.encore-lite17` runs App Store apps that require up to iOS 18 on iOS 17.0 to 17.3.1, on rootless (`iphoneos-arm64`) and RootHide
-(`iphoneos-arm64e`) jailbreaks.
-It shares the installer hook, the patcher and the control app with the package for iOS 16 ([TWEAK.md](TWEAK.md)); what differs is built
-with `ENCORE_SYSTEM=17` or is in [tweak/ios17](../tweak/ios17). Without that definition the iOS 16 package keeps its behaviour, except that
-the control app's menu for a patched app also offers to open it.
+The rootless (`iphoneos-arm64`) and RootHide (`iphoneos-arm64e`) packages also run App Store apps that require up to iOS 18 on iOS 17.0 to
+17.3.1. The rootful one is for iOS 16 only. The package, the control app, the patcher and the hooks are the ones for iOS 16
+([TWEAK.md](TWEAK.md)) and ask which iOS they run on ([System.h](../tweak/System.h)). What goes into apps is separate: iOS 17 has its own
+libraries, in `usr/lib/encore-lite/17.0` to `17.3`, and never uses those for iOS 16, nor the other way around.
+
+The package `dev.px86.encore-lite17` of the versions before is replaced by this one. Its removal restores its apps, which are then patched again.
 
 It needs ElleKit, AppSync Unified, ldid and launchctl. SpringBoard has to be restarted once after AppSync Unified is installed.
 
 ## Tested
+
+With the separate package, up to 0.4.15. The shared package has not run on iOS 17 yet.
 
 | System | Device | |
 |---|---|---|
@@ -24,8 +27,8 @@ Apps that require iOS 26 cannot run.
 
 ## What differs from iOS 16
 
-- **Nothing is patched by itself.** `encore-patch requests` does what the control app asks for and keeps its list; it runs when an app is
-  installed or a request arrives. There is no hook in SpringBoard or CommCenter.
+- **What is for iOS 16 stays off.** The hooks in CommCenter, the App Store's pages and TestFlight, `EncoreUIKit16` and the widget memory job do
+  nothing on iOS 17.
 - **Apps that work are kept.** The App Store offers versions for iOS 18 also for installed apps. The hook refuses one that would replace an
   app that works on this iOS, unless the update was started in the control app ("Apps You Can Update"). That leaves
   `/private/var/tmp/encore-update.<bundle id>`, which counts for a day and is removed after the update.
@@ -33,8 +36,6 @@ Apps that require iOS 26 cannot run.
   To make that list, the control app asks Apple's public lookup service (`itunes.apple.com/lookup`) what the apps with an update need.
 - **Crash reporters are refused from 17.2 on.** Since iOS 17.2 the kernel can end an app whose crash reporter asks for its exceptions the usual
   way; Claude was gone at launch. `compat/ExceptionPorts17.c` answers such a request with an error, only in the libraries for 17.2 and 17.3.
-- **Previous versions are noted.** `versions.plist`, in the state folder, has the version of each app and the ones before, with the
-  App Store's identifier of the version.
 - **A library for each system.** 17.0, 17.1, 17.2 and 17.3 each have their own `EncoreApps16.dylib` (the name the shims look for). iOS 17
   already has much of what iOS 16 lacks, such as Observation and SwiftData, and a type that exists twice breaks apps, so a library
   never has a type its system has.
@@ -42,9 +43,8 @@ Apps that require iOS 26 cannot run.
   `__swift60_hooks` or later. iOS 17's runtime reads `__swift59_hooks`, so the patcher gives the section that name (Claude).
 - **Names with a pack of conformances are rewritten.** iOS 17's Swift cannot read `HX` in a mangled type name.
   [PackNames17.cpp](../tweak/ios17/compat/PackNames17.cpp) finds where the list starts, and `compat.c` writes it the older way.
-- **The list of apps is asked for again when the control app opens**, and `requests` waits up to 15 minutes for an app that is still arriving:
-  launchd only tells of new folders, not of what lands in one later. An app whose Info.plist asks for a newer iOS than its program does is
-  listed too, as one that needs no patch.
+- **`encore-patch auto` waits for apps that are still arriving**, up to 15 minutes: launchd only tells of new folders, not of what lands in one
+  later. An app whose Info.plist asks for a newer iOS than its program does is listed too, as one that needs no patch.
 - **UIKit gives up earlier on icon names it does not list**, before it asks the catalog, so `SymbolNames.m` also answers in `_UIAssetManager`.
 - **Not every fix for iOS 16 belongs here.** `SymbolTransforms.m` must stay out: iOS 17 applies the transform itself, and icons come out moved
   or blank with it. `OpusAudio.m`, `SceneIdentifier.m`, `DataSourceInvalidation.m`, `WeakReferences.c` and `missing/runtime/ClassNames.cpp`
@@ -65,11 +65,8 @@ scripts/modern/swiftrt/fetch_sources.sh                          Swift's sources
 ipsw extract --dyld --dyld-arch arm64e --remote <url of .ipsw>   the shared cache of iOS 17.0, 17.1, 17.2, 17.3 and 18.6
 python3 tweak/ios17/reference.py 17.0 <folder of the cache>      once for each of them: what that system exports
 python3 tweak/ios17/build_compat.py 17.0                         once for each of 17.0 to 17.3: its library
-python3 tweak/ios17/package.py                                   build/ios17/dev.px86.encore-lite17_<version>_iphoneos-arm64.deb
+python3 tweak/build.py                                           the packages, with all four in the rootless and the RootHide one
 ```
-
-`package.py --roothide` makes the package for RootHide (`iphoneos-arm64e`). It ran on iOS 17.2.1.
-`package.py 17.0` makes a test package for one system only. The version is in `tweak/ios17/package/control`.
 
 `build_compat.py` compiles the shims this repository has for iOS 16 together with [tweak/ios17/compat](../tweak/ios17/compat), and exports
 what the SDK or iOS 18.6 has and the system lacks. `salvage.py` and `without_dups.py` leave out declarations the system has.

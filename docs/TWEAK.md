@@ -17,9 +17,9 @@ If Sileo reports an unmet `firmware (<< 17.0)` dependency with 0.4.13, check the
 and compare it with `dpkg-query -W firmware`. Include both versions and the Sileo version in a report.
 The dependency error alone does not establish which iOS version is running.
 
-The full iOS 16 package asks Sileo for `firmware (>= 16.0)`. The [pre-install script](../tweak/package/preinst) checks the running kernel
-before unpacking and only accepts Darwin 22 (iOS 16). This lets an iOS 16 device with a higher reported firmware version
-reach the check. On iOS 17 or later Sileo may now download the package, but installation will still fail.
+The package asks Sileo for `firmware (>= 16.0)`. The [pre-install script](../tweak/package/preinst) checks the running kernel
+before unpacking and only accepts Darwin 22 (iOS 16) and, except in the rootful package, 23.0 to 23.3 (iOS 17.0 to 17.3.1). This lets an iOS 16 device with a higher reported firmware version
+reach the check. Installation still fails on iOS 17.4 or later, and with the rootful package on any iOS 17.
 
 ## What happens on iOS 16
 

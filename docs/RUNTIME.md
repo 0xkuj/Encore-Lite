@@ -603,6 +603,10 @@ Found for 0.4.13:
   crashed thread, but every thread's frames in `stackshot`.
 - ElleKit ended `encore-patch probe` on some phones when `EncoreApps16` hooked functions there ("the check did not finish", issues 26 and 37).
   It only looks names up, so it hooks nothing now.
+- ElleKit 1.2 now and then ended an app as it opened, on every hook with a small chance. It frees memory while all other threads are stopped, and one of
+  them can have malloc's lock: the app waits until iOS ends it. And it copies eight times the bytes it has, sometimes beyond the end of malloc's memory.
+  `shims/common/ElleKitRepair.h` gives it another `thread_suspend` and `memcpy` in the apps that load our libraries (0.5.5). `scripts/test_hook_stress.py`
+  hooks 512 functions on the phone while six threads allocate: with `plain` every run waits for ever, and with the repair none.
 - `popoverCore` has to return iOS 16's own popover (`missing/swiftui/Popover.c` says why), and shaders of newer compilers have attributes with a
   type. Both and the functions in `shims/newer` come from joshrad-dev's work on Goodnotes (issue 28).
 - `healthDataAccessRequest` (HealthKitUI, iOS 17) was missing, its result type with it, and SwiftUI ended as it made the view (Bloomnote, issue 44).

@@ -231,8 +231,8 @@ is on the phone. It is recognized by its bundle identifier, whose current App St
 
 "Install IPA File…" in the control app, or opening an IPA with Encore Lite in Files or another app, installs an app that is not from the App Store the way one from
 decrypt.day is installed: iOS's own installer, a mark, then encore-patch signs and adapts it. The choice of decrypt.day downloads does not matter for it.
-The app is in the list from the start and says there what is being done with it. It is patched before apps that wait for an update. Only when it
-would replace an installed app does the control app ask first.
+The app is in the list from the start and says there what is being done with it. It is patched before apps that wait for an update. The
+control app always asks first, and says so when the file would replace an installed app.
 
 Before it installs, it reads the IPA (`EncoreReadIPA` in `tweak/app/Install.m`) and refuses:
 
@@ -243,7 +243,9 @@ Before it installs, it reads the IPA (`EncoreReadIPA` in `tweak/app/Install.m`) 
 
 It works on a copy, which is deleted afterwards. What another app hands over is in the control app's `Documents/Inbox`; iOS lets it read that only
 if its program is signed with the bundle identifier (`tweak/app/build_app.sh`). An app that was left alone before is patched again. That an app installs does not mean
-that it opens: apps for iOS 26 count on parts of SwiftUI that the libraries do not have. `tweak/tests/ipa_files.py` checks the reading.
+that it opens: apps for iOS 26 count on parts of SwiftUI that the library for iOS 16 does not have. The one for iOS 17 has the most used
+of them (`tweak/ios17/compat/Glass17.swift` and the files ending in `26`): glass is a blurred material there, and what only tunes the bars of iOS 26 does
+nothing. `tweak/tests/ipa_files.py` checks the reading.
 
 ## Exporting an IPA
 

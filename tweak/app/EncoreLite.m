@@ -862,10 +862,12 @@ static NSString *sizeText(unsigned long long bytes) { return [NSByteCountFormatt
 @interface UIImage (Private)
 + (UIImage *)_applicationIconImageForBundleIdentifier:(NSString *)identifier format:(int)format scale:(CGFloat)scale;
 @end
+// In the size of the Home Screen (2): iOS keeps what it drew, and of a size only this app asks for that can be an empty one, from while the app was replaced.
+static UIImage *noIcon(void) { return [UIImage systemImageNamed:@"app.dashed"]; }
 static UIImage *iconOf(NSString *identifier) {
     UIImage *icon = [UIImage respondsToSelector:@selector(_applicationIconImageForBundleIdentifier:format:scale:)]
-        ? [UIImage _applicationIconImageForBundleIdentifier:identifier format:0 scale:UIScreen.mainScreen.scale] : nil;
-    return icon ?: [UIImage systemImageNamed:@"app.dashed"];
+        ? [UIImage _applicationIconImageForBundleIdentifier:identifier format:2 scale:UIScreen.mainScreen.scale] : nil;
+    return icon ?: noIcon();
 }
 
 // ---- installed apps with a version for a newer iOS ----------------------------
@@ -1256,17 +1258,23 @@ static NSString *const kClear = @"logs";    // a request without an app
             if (!found) { [self drop:app because:error]; return; }
             if ([self fileOf:found[@"id"]]) { [fm removeItemAtPath:copy error:nil]; [self drop:app because:EL(@"import.twice")]; return; }
             app[@"id"] = found[@"id"]; app[@"name"] = found[@"name"];
-            if (found[@"installed"]) [self confirm:app from:copy found:found]; else [self install:app from:copy found:found];
+            [self confirm:app from:copy found:found];
         });
     });
 }
-// It would take the place of an app with data.
 - (void)confirm:(NSMutableDictionary *)app from:(NSString *)copy found:(NSDictionary<NSString *, NSString *> *)found {
     app[@"says"] = EL(@"import.waits");
     [self.tableView reloadData];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:EL(@"import.ask"), found[@"name"]]
-        message:[NSString stringWithFormat:EL(@"import.replaces"), found[@"installed"], found[@"version"]] preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:EL(@"import.replace") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [self install:app from:copy found:found]; }]];
+    NSString *title, *message, *go;
+    if (found[@"installed"]) {          // it would take the place of an app with data
+        title = [NSString stringWithFormat:EL(@"import.ask"), found[@"name"]]; go = EL(@"import.replace");
+        message = [NSString stringWithFormat:EL(@"import.replaces"), found[@"installed"], found[@"version"]];
+    } else {
+        title = [NSString stringWithFormat:EL(@"import.new"), found[@"name"]]; go = EL(@"import.install");
+        message = [NSString stringWithFormat:EL(@"import.about"), found[@"version"], found[@"minimum"].length ? found[@"minimum"] : @"?"];
+    }
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:go style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [self install:app from:copy found:found]; }]];
     [alert addAction:[UIAlertAction actionWithTitle:EL(@"cancel") style:UIAlertActionStyleCancel handler:^(UIAlertAction *a) {
         [NSFileManager.defaultManager removeItemAtPath:copy error:nil];
         [self drop:app because:nil];
@@ -1417,8 +1425,8 @@ static NSString *const kClear = @"logs";    // a request without an app
         content.secondaryText = [self describe:app color:&color];
         content.secondaryTextProperties.color = color; content.secondaryTextProperties.numberOfLines = 2;
         UIImage *icon = [_icons objectForKey:identifier];
-        if (!icon) [_icons setObject:(icon = iconOf(identifier)) forKey:identifier];
-        content.image = icon;
+        if (!icon && ![self fileOf:identifier]) [_icons setObject:(icon = iconOf(identifier)) forKey:identifier];
+        content.image = icon ?: noIcon();
         content.imageProperties.maximumSize = content.imageProperties.reservedLayoutSize = CGSizeMake(36, 36);
         content.imageProperties.tintColor = UIColor.tertiaryLabelColor;
         if ([_working[@"id"] isEqual:identifier] || _asked[identifier] || [self fileOf:identifier]) {

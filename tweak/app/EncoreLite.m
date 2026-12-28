@@ -2,7 +2,7 @@
 //
 //   App Store compatibility   the switch EncoreInstaller asks: while the file kOffFile exists the phone reports its real iOS
 //   decrypt.day downloads     off, only for apps for iOS 26 and 27, or for all that need a newer iOS (DecryptDay.m, Install.m)
-//   Install IPA File          an app from a file, chosen here or opened with this app elsewhere: already decrypted, or the user's own
+//   Import IPA                an app from a file, chosen here or opened with this app elsewhere: already decrypted, or the user's own
 //   Update patches automatically   while off, patched apps wait for the user after an update of Encore Lite
 //   Apps                      those that need a newer iOS and what became of them, with Patch, Stop, Restore and Delete for each
 //   Live Log                  what encore-patch and its decryption helper write, as they write it

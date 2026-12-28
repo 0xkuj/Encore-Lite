@@ -1691,6 +1691,8 @@ static bool automaticPass() {
             chosen = true; skipped = [NSArray arrayWithContentsOfFile:statePath(@"skip.plist")];
             failures = [NSMutableDictionary dictionaryWithContentsOfFile:statePath(@"failures.plist")] ?: [NSMutableDictionary dictionary];
         }
+        // One of those may be this app, which is not as it was listed any more: patching it again would fail, and be told as a failure.
+        if (chosen) { try { a = findApp(a.identifier); } catch (const std::exception &) { continue; } }
         shortenLog();
         if (update && manualUpdates()) break;
         if ([skipped containsObject:a.identifier]) continue;

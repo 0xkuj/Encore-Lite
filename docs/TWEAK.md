@@ -229,16 +229,20 @@ is on the phone. It is recognized by its bundle identifier, whose current App St
 
 ## Apps from an IPA file
 
-"Install IPA File…" in the control app, or opening an IPA with Encore Lite in Files, installs an app that is not from the App Store the way one from
+"Install IPA File…" in the control app, or opening an IPA with Encore Lite in Files or another app, installs an app that is not from the App Store the way one from
 decrypt.day is installed: iOS's own installer, a mark, then encore-patch signs and adapts it. The choice of decrypt.day downloads does not matter for it.
-Before it asks, the app reads the IPA (`EncoreReadIPA` in `tweak/app/Install.m`) and refuses:
+The app is in the list from the start and says there what is being done with it. It is patched before apps that wait for an update. Only when it
+would replace an installed app does the control app ask first.
+
+Before it installs, it reads the IPA (`EncoreReadIPA` in `tweak/app/Install.m`) and refuses:
 
 - one that needs iOS 26 or later and is still encrypted. An encrypted one for an older iOS is patched like an app from the App Store, which works
   only if this phone may open it;
 - Apple's own apps, and one whose program is missing, damaged, universal or 32-bit;
 - one for which there is too little space: twice its size and 300 MB.
 
-It works on a copy, which is deleted afterwards; the file stays. An app that was left alone before is patched again. That an app installs does not mean
+It works on a copy, which is deleted afterwards. What another app hands over is in the control app's `Documents/Inbox`; iOS lets it read that only
+if its program is signed with the bundle identifier (`tweak/app/build_app.sh`). An app that was left alone before is patched again. That an app installs does not mean
 that it opens: apps for iOS 26 count on parts of SwiftUI that the libraries do not have. `tweak/tests/ipa_files.py` checks the reading.
 
 ## Exporting an IPA

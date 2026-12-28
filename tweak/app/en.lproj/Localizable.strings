@@ -165,7 +165,7 @@
 "download.progress" = "Downloading… %d%% of %@";
 
 "import" = "Install IPA File…";
-"import.hint" = "Installs an app from an IPA file and patches it for this iPhone. For apps you have as a file: your own, open source ones, or ones that are already decrypted. You can also open an IPA with Encore Lite in Files.";
+"import.hint" = "Installs an app from an IPA file and patches it like the others below. The file has to be decrypted, or your own. You can also open it with Encore Lite from other apps. Only use files you trust. Apps for iOS 26 or later may not open.";
 "import.read" = "Reading the IPA…";
 "import.copy" = "Could not read the file: %@";
 "import.invalid" = "This file is not an app iOS can read.";
@@ -173,13 +173,12 @@
 "import.program" = "The app’s program is missing, damaged or made for a very old iPhone.";
 "import.encrypted" = "This IPA is still encrypted. It needs iOS %@, and only a decrypted copy can be patched for this iPhone.";
 "import.space" = "There is not enough free space. This needs %@.";
-"import.ask" = "Install %@?";
-"import.about" = "Version %@, needs iOS %@\n%@";
-"import.replaces" = "\n\nThis replaces version %@, which is installed. Its data is kept.";
-"import.trust" = "\n\nEncore Lite cannot tell whether somebody changed this app. Only install files from a source you trust.";
-"import.newest" = "\n\nApps for iOS 26 or later count on parts that %@ does not have. This one may not open.";
-"import.install" = "Install";
-"import.done" = "%@ is installed and ready to open.";
+"import.ask" = "Replace %@?";
+"import.replaces" = "Version %@ is installed. The file has version %@. The app’s data is kept.";
+"import.replace" = "Replace";
+"import.waits" = "Waiting for your answer…";
+"import.failed" = "%@ was not installed";
+"import.twice" = "This app is being installed already.";
 
 "install.unsupported" = "This iOS version has no installer Encore Lite knows.";
 "install.progress" = "Installing… %d%%";

@@ -41,7 +41,7 @@
     <key>CFBundleURLName</key><string>dev.px86.encorelite</string>
     <key>CFBundleURLSchemes</key><array><string>encorelite</string></array>
   </dict></array>
-  <!-- "Open in Encore Lite" for IPA files (startFile in EncoreLite.m, which copies them). -->
+  <!-- "Open in Encore Lite" for IPA files (installFile in EncoreLite.m, which copies them). -->
   <key>LSSupportsOpeningDocumentsInPlace</key>
   <true/>
   <key>CFBundleDocumentTypes</key>

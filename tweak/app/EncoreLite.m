@@ -2,7 +2,7 @@
 //
 //   App Store compatibility   the switch EncoreInstaller asks: while the file kOffFile exists the phone reports its real iOS
 //   decrypt.day downloads     off, only for apps for iOS 26 and 27, or for all that need a newer iOS (DecryptDay.m, Install.m)
-//   Install IPA File          an app from a file, chosen here or opened with this app in Files: already decrypted, or the user's own
+//   Install IPA File          an app from a file, chosen here or opened with this app elsewhere: already decrypted, or the user's own
 //   Update patches automatically   while off, patched apps wait for the user after an update of Encore Lite
 //   Apps                      those that need a newer iOS and what became of them, with Patch and Restore for each
 //   Live Log                  what encore-patch and its decryption helper write, as they write it
@@ -758,16 +758,14 @@ static NSString *sizeText(unsigned long long bytes) { return [NSByteCountFormatt
 
 @interface DownloadVC : UIViewController
 - (void)start:(NSString *)appID name:(NSString *)name;       // `name`: what the App Store calls the app
-- (void)startFile:(NSURL *)file;
-@property (nonatomic, readonly) BOOL installing;
 @end
 @implementation DownloadVC {
-    UIButton *_close, *_open;
-    NSString *_opens;           // the app that `_open` opens
+    UIButton *_close;
     UIActivityIndicatorView *_spinner;
     UIImageView *_result;
     UILabel *_status;
     DecryptDayDownloader *_downloader;
+    BOOL _installing;
 }
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -776,12 +774,6 @@ static NSString *sizeText(unsigned long long bytes) { return [NSByteCountFormatt
     _close = [UIButton buttonWithType:UIButtonTypeSystem];
     _close.titleLabel.font = [UIFont systemFontOfSize:17];
     [_close addTarget:self action:@selector(closeTapped) forControlEvents:UIControlEventTouchUpInside];
-
-    _open = [UIButton buttonWithType:UIButtonTypeSystem];
-    _open.titleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
-    [_open setTitle:EL(@"apps.open") forState:UIControlStateNormal];
-    [_open addTarget:self action:@selector(openTapped) forControlEvents:UIControlEventTouchUpInside];
-    _open.hidden = YES;
 
     _spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleLarge];
     _result = [UIImageView new];
@@ -792,7 +784,7 @@ static NSString *sizeText(unsigned long long bytes) { return [NSByteCountFormatt
     _status.textAlignment = NSTextAlignmentCenter;
     _status.numberOfLines = 0;
 
-    for (UIView *v in @[_close, _open, _spinner, _result, _status]) {
+    for (UIView *v in @[_close, _spinner, _result, _status]) {
         v.translatesAutoresizingMaskIntoConstraints = NO;
         [self.view addSubview:v];
     }
@@ -808,23 +800,17 @@ static NSString *sizeText(unsigned long long bytes) { return [NSByteCountFormatt
         [_status.topAnchor constraintEqualToAnchor:self.view.centerYAnchor constant:40],
         [_status.leadingAnchor constraintEqualToAnchor:g.leadingAnchor constant:32],
         [_status.trailingAnchor constraintEqualToAnchor:g.trailingAnchor constant:-32],
-        [_open.topAnchor constraintEqualToAnchor:_status.bottomAnchor constant:20],
-        [_open.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [_open.heightAnchor constraintEqualToConstant:44],
     ]];
 }
-- (void)beginWith:(NSString *)message {
+- (void)start:(NSString *)appID name:(NSString *)name {
+    if (_installing) return;
     [_downloader cancel];
-    _close.hidden = NO; _open.hidden = YES;
+    _close.hidden = NO;
     _result.image = nil;
     [_spinner startAnimating];
     [_close setTitle:EL(@"cancel") forState:UIControlStateNormal];
     _status.textColor = UIColor.secondaryLabelColor;
-    _status.text = message;
-}
-- (void)start:(NSString *)appID name:(NSString *)name {
-    if (_installing) return;
-    [self beginWith:EL(@"starting")];
+    _status.text = EL(@"starting");
     _downloader = [DecryptDayDownloader new];
     __weak typeof(self) weakSelf = self;
     [_downloader downloadApp:appID inHost:self.view.window progress:^(NSString *message) {
@@ -832,76 +818,21 @@ static NSString *sizeText(unsigned long long bytes) { return [NSByteCountFormatt
         if (me && me->_spinner.animating) me->_status.text = message;
     } completion:^(NSString *status, NSString *path, NSString *error) {
         if (error) [weakSelf finish:status failed:YES];
-        else [weakSelf install:path appID:[appID stringByReplacingOccurrencesOfString:@"id" withString:@""] name:name chosen:nil];
+        else [weakSelf install:path appID:appID name:name];
     }];
 }
-
-// A file of the user's. It is copied first: iOS's installer cannot read it where it is, and the copy is deleted after.
-- (void)startFile:(NSURL *)file {
-    if (_installing) return;
-    [self beginWith:EL(@"import.read")];
-    _close.hidden = YES;
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSString *const folder = @"/private/var/tmp/encore-downloads", *copy = [folder stringByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingString:@".ipa"]];
-        NSFileManager *fm = NSFileManager.defaultManager;
-        [fm createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil];
-        const BOOL scoped = [file startAccessingSecurityScopedResource];
-        NSError *failed = nil; __block NSError *notCopied = nil; __block BOOL copied = NO;
-        // Also waits for a file that is still in iCloud.
-        [[NSFileCoordinator new] coordinateReadingItemAtURL:file options:NSFileCoordinatorReadingWithoutChanges error:&failed byAccessor:^(NSURL *readable) {
-            NSError *error = nil;
-            copied = [fm copyItemAtPath:readable.path toPath:copy error:&error]; notCopied = error;
-        }];
-        if (scoped) [file stopAccessingSecurityScopedResource];
-        NSString *error = nil; NSDictionary *app = nil;
-        if (!copied) error = [NSString stringWithFormat:EL(@"import.copy"), (failed ?: notCopied).localizedDescription ?: EL(@"install.unknown")];
-        else app = EncoreReadIPA(copy, &error);
-        if (!app) [fm removeItemAtPath:copy error:nil];
-        dispatch_async(dispatch_get_main_queue(), ^{
-            self->_close.hidden = NO;
-            if (app) [self confirm:app file:copy]; else [self finish:error failed:YES];
-        });
-    });
-}
-- (void)confirm:(NSDictionary<NSString *, NSString *> *)app file:(NSString *)copy {
-    NSString *message = [NSString stringWithFormat:EL(@"import.about"), app[@"version"], app[@"minimum"].length ? app[@"minimum"] : @"?", app[@"id"]];
-    if (app[@"installed"]) message = [message stringByAppendingFormat:EL(@"import.replaces"), app[@"installed"]];
-    message = [message stringByAppendingString:EL(@"import.trust")];
-    if (app[@"minimum"].intValue >= 26) message = [message stringByAppendingFormat:EL(@"import.newest"), ELSystemName()];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:EL(@"import.ask"), app[@"name"]] message:message preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:EL(@"import.install") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-        [self install:copy appID:app[@"item"] name:app[@"item"] ? app[@"name"] : nil chosen:app];
-    }]];
-    [alert addAction:[UIAlertAction actionWithTitle:EL(@"cancel") style:UIAlertActionStyleCancel handler:^(UIAlertAction *a) {
-        [NSFileManager.defaultManager removeItemAtPath:copy error:nil];
-        [self dismissViewControllerAnimated:YES completion:nil];
-    }]];
-    [self presentViewController:alert animated:YES completion:nil];
-}
-- (void)openTapped {
-    NSString *identifier = _opens;
-    [self dismissViewControllerAnimated:NO completion:nil];
-    openApp(identifier);
-}
-- (void)install:(NSString *)path appID:(NSString *)appID name:(NSString *)name chosen:(NSDictionary<NSString *, NSString *> *)chosen {
+- (void)install:(NSString *)path appID:(NSString *)appID name:(NSString *)name {
     _installing = YES;
     _close.hidden = YES;                    // iOS cannot stop an installation halfway
     UIApplication *app = UIApplication.sharedApplication;
     __block UIBackgroundTaskIdentifier task = [app beginBackgroundTaskWithExpirationHandler:^{ [app endBackgroundTask:task]; task = UIBackgroundTaskInvalid; }];
-    EncoreInstallIPA(path, appID, name, chosen != nil, stateFolder(), ^(NSString *message) {
+    EncoreInstallIPA(path, [appID stringByReplacingOccurrencesOfString:@"id" withString:@""], name, NO, stateFolder(), ^(NSString *message) {
         self->_status.text = message;
-    }, ^(NSString *identifier) {
-        // One that is left alone would never be ready, and it was just asked for.
-        if ([[NSArray arrayWithContentsOfFile:stateFile(@"skip.plist")] containsObject:identifier]) ask(identifier, @"adapt");
     }, ^(NSString *error) {
         self->_installing = NO;
         self->_close.hidden = NO;
         if (error) [self finish:error failed:YES];
-        else if (!chosen) [self returnToStore];
-        else {
-            self->_opens = chosen[@"id"]; self->_open.hidden = NO;
-            [self finish:[NSString stringWithFormat:EL(@"import.done"), chosen[@"name"]] failed:NO];
-        }
+        else [self returnToStore];
         if (task != UIBackgroundTaskInvalid) [app endBackgroundTask:task];
     });
 }
@@ -1157,6 +1088,7 @@ static NSString *const kClear = @"logs";    // a request without an app
 @implementation EncoreController {
     NSArray<NSDictionary *> *_apps;             // nil until encore-patch has made a list
     NSDictionary *_working;
+    NSMutableArray<NSMutableDictionary *> *_files;           // apps from IPA files that are not in that list yet: "id", "name", "says"
     NSMutableDictionary<NSString *, NSDate *> *_asked;      // and when
     NSCache<NSString *, UIImage *> *_icons;
     UISwitch *_switch, *_updates;
@@ -1167,7 +1099,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     BOOL _exporting;
 }
 - (instancetype)init {
-    if ((self = [super initWithStyle:UITableViewStyleInsetGrouped])) { _asked = [NSMutableDictionary dictionary]; _icons = [NSCache new]; _offered = [NSMutableSet set]; }
+    if ((self = [super initWithStyle:UITableViewStyleInsetGrouped])) { _asked = [NSMutableDictionary dictionary]; _icons = [NSCache new]; _offered = [NSMutableSet set]; _files = [NSMutableArray array]; }
     return self;
 }
 - (void)viewDidLoad {
@@ -1217,6 +1149,8 @@ static NSString *const kClear = @"logs";    // a request without an app
     if (error) changed = YES;
     if (error.length) [self tell:EL(@"error.operation") because:error];
     _apps = apps; _working = working;
+    // An installed one is like the others as soon as encore-patch lists it.
+    for (NSMutableDictionary *app in _files.copy) if ([app[@"installed"] boolValue] && ([self listed:app[@"id"]] || !_asked[app[@"id"]])) { [_files removeObject:app]; changed = YES; }
     if (changed) [self.tableView reloadData];
     [self offerExports];
 }
@@ -1261,34 +1195,105 @@ static NSString *const kClear = @"logs";    // a request without an app
     NSString *appID = m ? [s substringWithRange:[m rangeAtIndex:1]] : s;
     if (![appID hasPrefix:@"id"]) appID = [@"id" stringByAppendingString:appID];
     if (appID.length < 4 || ![appID hasPrefix:@"id"]) return;
-    [self showDownload:^(DownloadVC *download) { [download start:appID name:name]; }];
-}
-- (void)showDownload:(void (^)(DownloadVC *))begin {
-    if (_download.presentingViewController) {
-        if (_download.installing) return;                   // one at a time
-        DownloadVC *download = _download;
-        if (download.presentedViewController) return;       // it is asking about another file
-        begin(download); return;
-    }
+    if (_download.presentingViewController) { [_download start:appID name:name]; return; }
     DownloadVC *download = _download = [DownloadVC new];
     download.modalPresentationStyle = UIModalPresentationFullScreen;
-    void (^present)(void) = ^{ [self presentViewController:download animated:YES completion:^{ begin(download); }]; };
+    void (^present)(void) = ^{ [self presentViewController:download animated:YES completion:^{ [download start:appID name:name]; }]; };
     if (self.presentedViewController) [self dismissViewControllerAnimated:NO completion:present];
     else present();
 }
-// Chosen below, or opened with this app in Files or a browser (openURL below).
-- (void)installFile:(NSURL *)file { [self showDownload:^(DownloadVC *download) { [download startFile:file]; }]; }
+// ---- from a file: it is in the list from the start, and what is being done with it is said there
+- (NSDictionary *)listed:(NSString *)identifier {
+    for (NSDictionary *app in _apps) if ([app[@"id"] isEqual:identifier]) return app;
+    return nil;
+}
+- (NSArray<NSDictionary *> *)rows {
+    NSMutableArray *rows = [NSMutableArray array];
+    for (NSDictionary *app in _files) if (![self listed:app[@"id"]]) [rows addObject:app];
+    return [rows arrayByAddingObjectsFromArray:_apps ?: @[]];
+}
+- (NSDictionary *)fileOf:(NSString *)identifier {
+    for (NSDictionary *app in _files) if ([app[@"id"] isEqual:identifier]) return app;
+    return nil;
+}
 - (void)chooseFile {
     UTType *ipa = [UTType typeWithFilenameExtension:@"ipa"];
     UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:ipa ? @[ipa] : @[UTTypeData]];
     picker.delegate = self;
     [self presentViewController:picker animated:YES completion:nil];
 }
-- (void)documentPicker:(UIDocumentPickerViewController *)picker didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
-    NSURL *file = urls.firstObject;
-    if (!file) return;
-    // The picker closes by itself, after this.
-    dispatch_async(dispatch_get_main_queue(), ^{ [self installFile:file]; });
+- (void)documentPicker:(UIDocumentPickerViewController *)picker didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls { if (urls.firstObject) [self installFile:urls.firstObject]; }
+- (void)drop:(NSMutableDictionary *)app because:(NSString *)error {
+    [_files removeObject:app];
+    [self.tableView reloadData];
+    if (error) [self tell:[NSString stringWithFormat:EL(@"import.failed"), app[@"name"]] because:error];
+}
+// The file is copied first: iOS's installer cannot read it where it is, and the copy is deleted after.
+- (void)installFile:(NSURL *)file {
+    NSMutableDictionary *app = [@{@"id": NSUUID.UUID.UUIDString, @"name": file.lastPathComponent.stringByDeletingPathExtension ?: @"IPA", @"says": EL(@"import.read")} mutableCopy];
+    [_files insertObject:app atIndex:0];
+    [self.tableView reloadData];
+    [self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:SectionApps] atScrollPosition:UITableViewScrollPositionTop animated:YES];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSString *const folder = @"/private/var/tmp/encore-downloads", *copy = [folder stringByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingString:@".ipa"]];
+        NSFileManager *fm = NSFileManager.defaultManager;
+        [fm createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil];
+        const BOOL scoped = [file startAccessingSecurityScopedResource];
+        NSError *failed = nil; __block NSError *notCopied = nil; __block BOOL copied = NO;
+        // Also waits for a file that is still in iCloud.
+        [[NSFileCoordinator new] coordinateReadingItemAtURL:file options:NSFileCoordinatorReadingWithoutChanges error:&failed byAccessor:^(NSURL *readable) {
+            NSError *error = nil;
+            copied = [fm copyItemAtPath:readable.path toPath:copy error:&error]; notCopied = error;
+        }];
+        if (scoped) [file stopAccessingSecurityScopedResource];
+        // What another app handed over is a copy already, and nobody else deletes it.
+        if ([file.URLByDeletingLastPathComponent.path.stringByResolvingSymlinksInPath isEqual:[NSHomeDirectory() stringByAppendingPathComponent:@"Documents/Inbox"].stringByResolvingSymlinksInPath]) [fm removeItemAtURL:file error:nil];
+        NSString *error = nil; NSDictionary *found = nil;
+        if (!copied) error = [NSString stringWithFormat:EL(@"import.copy"), (failed ?: notCopied).localizedDescription ?: EL(@"install.unknown")];
+        else found = EncoreReadIPA(copy, &error);
+        if (!found) [fm removeItemAtPath:copy error:nil];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!found) { [self drop:app because:error]; return; }
+            if ([self fileOf:found[@"id"]]) { [fm removeItemAtPath:copy error:nil]; [self drop:app because:EL(@"import.twice")]; return; }
+            app[@"id"] = found[@"id"]; app[@"name"] = found[@"name"];
+            if (found[@"installed"]) [self confirm:app from:copy found:found]; else [self install:app from:copy found:found];
+        });
+    });
+}
+// It would take the place of an app with data.
+- (void)confirm:(NSMutableDictionary *)app from:(NSString *)copy found:(NSDictionary<NSString *, NSString *> *)found {
+    app[@"says"] = EL(@"import.waits");
+    [self.tableView reloadData];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:EL(@"import.ask"), found[@"name"]]
+        message:[NSString stringWithFormat:EL(@"import.replaces"), found[@"installed"], found[@"version"]] preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:EL(@"import.replace") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [self install:app from:copy found:found]; }]];
+    [alert addAction:[UIAlertAction actionWithTitle:EL(@"cancel") style:UIAlertActionStyleCancel handler:^(UIAlertAction *a) {
+        [NSFileManager.defaultManager removeItemAtPath:copy error:nil];
+        [self drop:app because:nil];
+    }]];
+    UIViewController *top = self.tabBarController ?: self;
+    while (top.presentedViewController && !top.presentedViewController.beingDismissed) top = top.presentedViewController;
+    [top presentViewController:alert animated:YES completion:nil];
+}
+- (void)install:(NSMutableDictionary *)app from:(NSString *)copy found:(NSDictionary<NSString *, NSString *> *)found {
+    UIApplication *me = UIApplication.sharedApplication;
+    __block UIBackgroundTaskIdentifier task = [me beginBackgroundTaskWithExpirationHandler:^{ [me endBackgroundTask:task]; task = UIBackgroundTaskInvalid; }];
+    app[@"says"] = EL(@"install.start");
+    [self.tableView reloadData];
+    EncoreInstallIPA(copy, found[@"item"], found[@"item"] ? found[@"name"] : nil, YES, stateFolder(), ^(NSString *message) {
+        app[@"says"] = message;
+        [self.tableView reloadData];
+    }, ^(NSString *error) {
+        // Asked for, it comes before patched apps that wait for an update, and also if it was left alone until now.
+        if (!error) error = ask(app[@"id"], @"adapt");
+        if (error) [self drop:app because:error];
+        else {
+            self->_asked[app[@"id"]] = NSDate.date; app[@"installed"] = @YES;
+            [self->_icons removeObjectForKey:app[@"id"]];
+            [self refresh]; [self.tableView reloadData];
+        }
+        if (task != UIBackgroundTaskInvalid) [me endBackgroundTask:task];
+    });
 }
 - (void)switchedUpdates {
     NSString *error = setSwitch(manualFile(), _updates.on);
@@ -1300,6 +1305,8 @@ static NSString *const kClear = @"logs";    // a request without an app
 - (NSString *)describe:(NSDictionary *)app color:(UIColor **)color {
     NSString *identifier = app[@"id"], *state = text(app[@"state"]);
     *color = UIColor.secondaryLabelColor;
+    NSDictionary *file = [self fileOf:identifier];
+    if (file && ![file[@"installed"] boolValue]) return file[@"says"];
     if ([_working[@"id"] isEqual:identifier]) {
         NSString *step = text(_working[@"step"]);
         if ([step isEqual:@"Updating"]) return EL(@"step.updating");
@@ -1327,7 +1334,7 @@ static NSString *const kClear = @"logs";    // a request without an app
 }
 - (NSInteger)kind:(NSInteger)section { return _troubleshooting ? kFirstOther + section : section; }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)table { return _troubleshooting ? SectionCount - kFirstOther : kFirstOther; }
-- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)index { const NSInteger section = [self kind:index]; return section == SectionDecryptDay ? hasDecryptDay() : section == SectionUpdates ? (_updates.on ? 1 : 2) : section == SectionApps ? MAX((NSInteger)_apps.count, 1) : section == SectionLogs ? 4 : section == SectionNewer ? 1 + _switch.on : 1; }
+- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)index { const NSInteger section = [self kind:index]; return section == SectionDecryptDay ? hasDecryptDay() : section == SectionUpdates ? (_updates.on ? 1 : 2) : section == SectionApps ? MAX((NSInteger)[self rows].count, 1) : section == SectionLogs ? 4 : section == SectionNewer ? 1 + _switch.on : 1; }
 // A section without rows takes no room.
 - (CGFloat)tableView:(UITableView *)table heightForHeaderInSection:(NSInteger)index { return ![self tableView:table numberOfRowsInSection:index] ? CGFLOAT_MIN : UITableViewAutomaticDimension; }
 - (CGFloat)tableView:(UITableView *)table heightForFooterInSection:(NSInteger)index { return ![self tableView:table numberOfRowsInSection:index] ? CGFLOAT_MIN : UITableViewAutomaticDimension; }
@@ -1401,11 +1408,11 @@ static NSString *const kClear = @"logs";    // a request without an app
         content.text = _exporting ? EL(@"logs.collecting") : EL(@"logs.export");
         content.textProperties.color = _exporting ? UIColor.secondaryLabelColor : self.view.tintColor;
         cell.selectionStyle = UITableViewCellSelectionStyleDefault;
-    } else if (!_apps.count) {
+    } else if (![self rows].count) {
         content.text = _apps ? EL(@"apps.empty") : EL(@"apps.searching");
         content.textProperties.color = UIColor.secondaryLabelColor;
     } else {
-        NSDictionary *app = _apps[at.row]; NSString *identifier = app[@"id"]; UIColor *color;
+        NSDictionary *app = [self rows][at.row]; NSString *identifier = app[@"id"]; UIColor *color;
         content.text = app[@"name"];
         content.secondaryText = [self describe:app color:&color];
         content.secondaryTextProperties.color = color; content.secondaryTextProperties.numberOfLines = 2;
@@ -1414,7 +1421,7 @@ static NSString *const kClear = @"logs";    // a request without an app
         content.image = icon;
         content.imageProperties.maximumSize = content.imageProperties.reservedLayoutSize = CGSizeMake(36, 36);
         content.imageProperties.tintColor = UIColor.tertiaryLabelColor;
-        if ([_working[@"id"] isEqual:identifier] || _asked[identifier]) {
+        if ([_working[@"id"] isEqual:identifier] || _asked[identifier] || [self fileOf:identifier]) {
             UIActivityIndicatorView *busy = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
             [busy startAnimating]; cell.accessoryView = busy;
         } else cell.selectionStyle = UITableViewCellSelectionStyleDefault;
@@ -1434,7 +1441,10 @@ static NSString *const kClear = @"logs";    // a request without an app
     if (kind == SectionLogs && at.row == 2 && !_exporting) [self exportFrom:cell];
     if (kind == SectionLogs && at.row == 3 && !_asked[kClear]) [self confirmClearing];
     if (kind == SectionUpdates && at.row == 1 && [self updatable].count) [self confirmUpdatingAll];
-    if (kind == SectionApps && _apps.count) [self choose:_apps[at.row] from:cell];
+    if (kind == SectionApps && (NSUInteger)at.row < [self rows].count) {
+        NSDictionary *app = [self rows][at.row];
+        if (![self fileOf:app[@"id"]]) [self choose:app from:cell];
+    }
 }
 
 // The apps with an older patch that have not been asked about yet, one whose update failed among them.
@@ -1626,7 +1636,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     }
     return YES;
 }
-// The home screen presents the download, so it has to be the one on screen.
+// The home screen shows both, so it has to be the one on screen.
 - (EncoreController *)home {
     UITabBarController *tabs = (UITabBarController *)self.window.rootViewController; tabs.selectedIndex = 0;
     UINavigationController *first = tabs.viewControllers.firstObject;

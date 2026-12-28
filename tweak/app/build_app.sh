@@ -22,7 +22,9 @@ for table in "$HERE"/*.lproj/Localizable.strings; do
 done
 for f in AppIcon60x60@2x AppIcon60x60@3x mark@2x mark@3x; do cp "$HERE/icons/$f.png" "$APP/$f.png"; done
 
-ldid -Cadhoc -S"$HERE/entitlements.plist" "$APP/EncoreLite" 2>/dev/null \
-  || ldid -S"$HERE/entitlements.plist" "$APP/EncoreLite"
+# The same name as in Info.plist: iOS gives the process the folder of this one, and puts files that are opened with the app in the folder of that one.
+ID=$(plutil -extract CFBundleIdentifier raw "$HERE/Info.plist")
+ldid -Cadhoc "-I$ID" -S"$HERE/entitlements.plist" "$APP/EncoreLite" 2>/dev/null \
+  || ldid "-I$ID" -S"$HERE/entitlements.plist" "$APP/EncoreLite"
 echo "built $APP"
 ls -la "$APP"

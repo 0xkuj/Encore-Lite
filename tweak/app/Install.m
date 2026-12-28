@@ -197,8 +197,7 @@ static NSString *waitUntilReady(NSString *identifier, NSString *state) {
     return EL(@"install.timeout");
 }
 
-void EncoreInstallIPA(NSString *ipa, NSString *itemID, NSString *name, BOOL chosen, NSString *state, void (^progress)(NSString *), void (^arrived)(NSString *),
-                      void (^completion)(NSString *)) {
+void EncoreInstallIPA(NSString *ipa, NSString *itemID, NSString *name, BOOL chosen, NSString *state, void (^progress)(NSString *), void (^completion)(NSString *)) {
     void (^report)(NSString *) = ^(NSString *message) { dispatch_async(dispatch_get_main_queue(), ^{ progress(message); }); };
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSDictionary *info = infoOfIPA(ipa);
@@ -222,8 +221,7 @@ void EncoreInstallIPA(NSString *ipa, NSString *itemID, NSString *name, BOOL chos
             else if ((error = install(ipa, identifier, metadata, report))) unlink(mark.fileSystemRepresentation);
         }
         unlink(ipa.fileSystemRepresentation);
-        if (!error && arrived) dispatch_sync(dispatch_get_main_queue(), ^{ arrived(identifier); });
-        if (!error) { report(EL(@"install.prepare")); error = waitUntilReady(identifier, state); }
+        if (!error && !chosen) { report(EL(@"install.prepare")); error = waitUntilReady(identifier, state); }
         dispatch_async(dispatch_get_main_queue(), ^{ completion(error); });
     });
 }

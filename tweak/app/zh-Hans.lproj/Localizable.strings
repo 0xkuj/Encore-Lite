@@ -164,6 +164,23 @@
 "download.response" = "服务器响应异常（%ld）";
 "download.progress" = "正在下载… 已完成 %d%%，共 %@";
 
+"import" = "安装 IPA 文件…";
+"import.hint" = "从 IPA 文件安装 App 并为此设备打补丁。适用于你自己的 App、开源 App 或已解密的 App。也可以在“文件”App 中用 Encore Lite 打开 IPA。";
+"import.read" = "正在读取 IPA…";
+"import.copy" = "无法读取文件（%@）";
+"import.invalid" = "iOS 无法将此文件识别为 App。";
+"import.apple" = "Encore Lite 不安装 Apple 自带的 App。";
+"import.program" = "App 的主程序缺失、损坏，或仅适用于很旧的 iPhone。";
+"import.encrypted" = "此 IPA 仍处于加密状态。它需要 iOS %@，只有已解密的版本才能为此设备打补丁。";
+"import.space" = "可用空间不足，需要 %@。";
+"import.ask" = "要安装“%@”吗？";
+"import.about" = "版本 %@，需要 iOS %@\n%@";
+"import.replaces" = "\n\n这将替换已安装的版本 %@，其数据会保留。";
+"import.trust" = "\n\nEncore Lite 无法判断此 App 是否被他人修改过。请只安装来源可信的文件。";
+"import.newest" = "\n\n适用于 iOS 26 或更高版本的 App 依赖 %@ 没有的组件，此 App 可能无法打开。";
+"import.install" = "安装";
+"import.done" = "“%@”已安装，可以打开。";
+
 "install.unsupported" = "Encore Lite 不支持此版本 iOS 的安装方式。";
 "install.progress" = "正在安装… %d%%";
 "install.failed" = "iOS 未能安装此 App（%@）";

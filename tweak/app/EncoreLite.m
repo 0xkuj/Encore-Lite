@@ -2,6 +2,7 @@
 //
 //   App Store compatibility   the switch EncoreInstaller asks: while the file kOffFile exists the phone reports its real iOS
 //   decrypt.day downloads     off, only for apps for iOS 26 and 27, or for all that need a newer iOS (DecryptDay.m, Install.m)
+//   Install IPA File          an app from a file, chosen here or opened with this app in Files: already decrypted, or the user's own
 //   Update patches automatically   while off, patched apps wait for the user after an update of Encore Lite
 //   Apps                      those that need a newer iOS and what became of them, with Patch and Restore for each
 //   Live Log                  what encore-patch and its decryption helper write, as they write it
@@ -14,6 +15,7 @@
 #import "../DecryptDayMode.h"
 #import "../System.h"
 #import <UIKit/UIKit.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <UserNotifications/UserNotifications.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -756,14 +758,16 @@ static NSString *sizeText(unsigned long long bytes) { return [NSByteCountFormatt
 
 @interface DownloadVC : UIViewController
 - (void)start:(NSString *)appID name:(NSString *)name;       // `name`: what the App Store calls the app
+- (void)startFile:(NSURL *)file;
+@property (nonatomic, readonly) BOOL installing;
 @end
 @implementation DownloadVC {
-    UIButton *_close;
+    UIButton *_close, *_open;
+    NSString *_opens;           // the app that `_open` opens
     UIActivityIndicatorView *_spinner;
     UIImageView *_result;
     UILabel *_status;
     DecryptDayDownloader *_downloader;
-    BOOL _installing;
 }
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -772,6 +776,12 @@ static NSString *sizeText(unsigned long long bytes) { return [NSByteCountFormatt
     _close = [UIButton buttonWithType:UIButtonTypeSystem];
     _close.titleLabel.font = [UIFont systemFontOfSize:17];
     [_close addTarget:self action:@selector(closeTapped) forControlEvents:UIControlEventTouchUpInside];
+
+    _open = [UIButton buttonWithType:UIButtonTypeSystem];
+    _open.titleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
+    [_open setTitle:EL(@"apps.open") forState:UIControlStateNormal];
+    [_open addTarget:self action:@selector(openTapped) forControlEvents:UIControlEventTouchUpInside];
+    _open.hidden = YES;
 
     _spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleLarge];
     _result = [UIImageView new];
@@ -782,7 +792,7 @@ static NSString *sizeText(unsigned long long bytes) { return [NSByteCountFormatt
     _status.textAlignment = NSTextAlignmentCenter;
     _status.numberOfLines = 0;
 
-    for (UIView *v in @[_close, _spinner, _result, _status]) {
+    for (UIView *v in @[_close, _open, _spinner, _result, _status]) {
         v.translatesAutoresizingMaskIntoConstraints = NO;
         [self.view addSubview:v];
     }
@@ -798,17 +808,23 @@ static NSString *sizeText(unsigned long long bytes) { return [NSByteCountFormatt
         [_status.topAnchor constraintEqualToAnchor:self.view.centerYAnchor constant:40],
         [_status.leadingAnchor constraintEqualToAnchor:g.leadingAnchor constant:32],
         [_status.trailingAnchor constraintEqualToAnchor:g.trailingAnchor constant:-32],
+        [_open.topAnchor constraintEqualToAnchor:_status.bottomAnchor constant:20],
+        [_open.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [_open.heightAnchor constraintEqualToConstant:44],
     ]];
 }
-- (void)start:(NSString *)appID name:(NSString *)name {
-    if (_installing) return;
+- (void)beginWith:(NSString *)message {
     [_downloader cancel];
-    _close.hidden = NO;
+    _close.hidden = NO; _open.hidden = YES;
     _result.image = nil;
     [_spinner startAnimating];
     [_close setTitle:EL(@"cancel") forState:UIControlStateNormal];
     _status.textColor = UIColor.secondaryLabelColor;
-    _status.text = EL(@"starting");
+    _status.text = message;
+}
+- (void)start:(NSString *)appID name:(NSString *)name {
+    if (_installing) return;
+    [self beginWith:EL(@"starting")];
     _downloader = [DecryptDayDownloader new];
     __weak typeof(self) weakSelf = self;
     [_downloader downloadApp:appID inHost:self.view.window progress:^(NSString *message) {
@@ -816,21 +832,76 @@ static NSString *sizeText(unsigned long long bytes) { return [NSByteCountFormatt
         if (me && me->_spinner.animating) me->_status.text = message;
     } completion:^(NSString *status, NSString *path, NSString *error) {
         if (error) [weakSelf finish:status failed:YES];
-        else [weakSelf install:path appID:appID name:name];
+        else [weakSelf install:path appID:[appID stringByReplacingOccurrencesOfString:@"id" withString:@""] name:name chosen:nil];
     }];
 }
-- (void)install:(NSString *)path appID:(NSString *)appID name:(NSString *)name {
+
+// A file of the user's. It is copied first: iOS's installer cannot read it where it is, and the copy is deleted after.
+- (void)startFile:(NSURL *)file {
+    if (_installing) return;
+    [self beginWith:EL(@"import.read")];
+    _close.hidden = YES;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSString *const folder = @"/private/var/tmp/encore-downloads", *copy = [folder stringByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingString:@".ipa"]];
+        NSFileManager *fm = NSFileManager.defaultManager;
+        [fm createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil];
+        const BOOL scoped = [file startAccessingSecurityScopedResource];
+        NSError *failed = nil; __block NSError *notCopied = nil; __block BOOL copied = NO;
+        // Also waits for a file that is still in iCloud.
+        [[NSFileCoordinator new] coordinateReadingItemAtURL:file options:NSFileCoordinatorReadingWithoutChanges error:&failed byAccessor:^(NSURL *readable) {
+            NSError *error = nil;
+            copied = [fm copyItemAtPath:readable.path toPath:copy error:&error]; notCopied = error;
+        }];
+        if (scoped) [file stopAccessingSecurityScopedResource];
+        NSString *error = nil; NSDictionary *app = nil;
+        if (!copied) error = [NSString stringWithFormat:EL(@"import.copy"), (failed ?: notCopied).localizedDescription ?: EL(@"install.unknown")];
+        else app = EncoreReadIPA(copy, &error);
+        if (!app) [fm removeItemAtPath:copy error:nil];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self->_close.hidden = NO;
+            if (app) [self confirm:app file:copy]; else [self finish:error failed:YES];
+        });
+    });
+}
+- (void)confirm:(NSDictionary<NSString *, NSString *> *)app file:(NSString *)copy {
+    NSString *message = [NSString stringWithFormat:EL(@"import.about"), app[@"version"], app[@"minimum"].length ? app[@"minimum"] : @"?", app[@"id"]];
+    if (app[@"installed"]) message = [message stringByAppendingFormat:EL(@"import.replaces"), app[@"installed"]];
+    message = [message stringByAppendingString:EL(@"import.trust")];
+    if (app[@"minimum"].intValue >= 26) message = [message stringByAppendingFormat:EL(@"import.newest"), ELSystemName()];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:EL(@"import.ask"), app[@"name"]] message:message preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:EL(@"import.install") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        [self install:copy appID:app[@"item"] name:app[@"item"] ? app[@"name"] : nil chosen:app];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:EL(@"cancel") style:UIAlertActionStyleCancel handler:^(UIAlertAction *a) {
+        [NSFileManager.defaultManager removeItemAtPath:copy error:nil];
+        [self dismissViewControllerAnimated:YES completion:nil];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+- (void)openTapped {
+    NSString *identifier = _opens;
+    [self dismissViewControllerAnimated:NO completion:nil];
+    openApp(identifier);
+}
+- (void)install:(NSString *)path appID:(NSString *)appID name:(NSString *)name chosen:(NSDictionary<NSString *, NSString *> *)chosen {
     _installing = YES;
     _close.hidden = YES;                    // iOS cannot stop an installation halfway
     UIApplication *app = UIApplication.sharedApplication;
     __block UIBackgroundTaskIdentifier task = [app beginBackgroundTaskWithExpirationHandler:^{ [app endBackgroundTask:task]; task = UIBackgroundTaskInvalid; }];
-    EncoreInstallIPA(path, [appID stringByReplacingOccurrencesOfString:@"id" withString:@""], name, stateFolder(), ^(NSString *message) {
+    EncoreInstallIPA(path, appID, name, chosen != nil, stateFolder(), ^(NSString *message) {
         self->_status.text = message;
+    }, ^(NSString *identifier) {
+        // One that is left alone would never be ready, and it was just asked for.
+        if ([[NSArray arrayWithContentsOfFile:stateFile(@"skip.plist")] containsObject:identifier]) ask(identifier, @"adapt");
     }, ^(NSString *error) {
         self->_installing = NO;
         self->_close.hidden = NO;
         if (error) [self finish:error failed:YES];
-        else [self returnToStore];
+        else if (!chosen) [self returnToStore];
+        else {
+            self->_opens = chosen[@"id"]; self->_open.hidden = NO;
+            [self finish:[NSString stringWithFormat:EL(@"import.done"), chosen[@"name"]] failed:NO];
+        }
         if (task != UIBackgroundTaskInvalid) [app endBackgroundTask:task];
     });
 }
@@ -1073,14 +1144,15 @@ static NSString *dayOf(NSDate *date) { return [date isKindOfClass:NSDate.class] 
 }
 @end
 
-enum { SectionSwitch, SectionDecryptDay, SectionNewer, SectionUpdates, SectionApps, SectionFiles, SectionLogs, SectionCount };
+enum { SectionSwitch, SectionDecryptDay, SectionFile, SectionNewer, SectionUpdates, SectionApps, SectionFiles, SectionLogs, SectionCount };
 static const NSInteger kFirstOther = SectionFiles;       // of the second tab; those before it are on the home tab
 
 static NSString *const kClear = @"logs";    // a request without an app
 // Both tabs: the home one, and with `troubleshooting` the one with the stored files and the logs.
-@interface EncoreController : UITableViewController
+@interface EncoreController : UITableViewController <UIDocumentPickerDelegate>
 @property (nonatomic) BOOL troubleshooting;
 - (void)startDecryptDownload:(NSString *)appStoreID name:(NSString *)name;
+- (void)installFile:(NSURL *)file;
 @end
 @implementation EncoreController {
     NSArray<NSDictionary *> *_apps;             // nil until encore-patch has made a list
@@ -1189,12 +1261,34 @@ static NSString *const kClear = @"logs";    // a request without an app
     NSString *appID = m ? [s substringWithRange:[m rangeAtIndex:1]] : s;
     if (![appID hasPrefix:@"id"]) appID = [@"id" stringByAppendingString:appID];
     if (appID.length < 4 || ![appID hasPrefix:@"id"]) return;
-    if (_download.presentingViewController) { [_download start:appID name:name]; return; }
+    [self showDownload:^(DownloadVC *download) { [download start:appID name:name]; }];
+}
+- (void)showDownload:(void (^)(DownloadVC *))begin {
+    if (_download.presentingViewController) {
+        if (_download.installing) return;                   // one at a time
+        DownloadVC *download = _download;
+        if (download.presentedViewController) return;       // it is asking about another file
+        begin(download); return;
+    }
     DownloadVC *download = _download = [DownloadVC new];
     download.modalPresentationStyle = UIModalPresentationFullScreen;
-    void (^present)(void) = ^{ [self presentViewController:download animated:YES completion:^{ [download start:appID name:name]; }]; };
+    void (^present)(void) = ^{ [self presentViewController:download animated:YES completion:^{ begin(download); }]; };
     if (self.presentedViewController) [self dismissViewControllerAnimated:NO completion:present];
     else present();
+}
+// Chosen below, or opened with this app in Files or a browser (openURL below).
+- (void)installFile:(NSURL *)file { [self showDownload:^(DownloadVC *download) { [download startFile:file]; }]; }
+- (void)chooseFile {
+    UTType *ipa = [UTType typeWithFilenameExtension:@"ipa"];
+    UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:ipa ? @[ipa] : @[UTTypeData]];
+    picker.delegate = self;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+- (void)documentPicker:(UIDocumentPickerViewController *)picker didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    NSURL *file = urls.firstObject;
+    if (!file) return;
+    // The picker closes by itself, after this.
+    dispatch_async(dispatch_get_main_queue(), ^{ [self installFile:file]; });
 }
 - (void)switchedUpdates {
     NSString *error = setSwitch(manualFile(), _updates.on);
@@ -1243,6 +1337,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     if (section == SectionLogs) return EL(@"logs.hint");
     if (section == SectionNewer) return !_switch.on ? nil : EL(@"newer.hint");
     if (section == SectionFiles) return nil;
+    if (section == SectionFile) return EL(@"import.hint");
     if (section == SectionApps) return _apps.count ? EL(@"apps.hint") : nil;
     if (section == SectionDecryptDay) return !hasDecryptDay() ? nil : @[[NSString stringWithFormat:EL(@"store.downloads.off"), ELSystemName()], EL(@"store.downloads.newest.hint"), EL(@"store.downloads.on")][ELDecryptDay()];
     if (section == SectionUpdates) return _updates.on ? EL(@"updates.on")
@@ -1261,6 +1356,10 @@ static NSString *const kClear = @"logs";    // a request without an app
     } else if (kind == SectionDecryptDay) {
         content.text = EL(@"store.downloads");
         cell.accessoryView = _decryptDay;
+    } else if (kind == SectionFile) {
+        content.text = EL(@"import");
+        content.textProperties.color = self.view.tintColor;
+        cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     } else if (kind == SectionUpdates && at.row == 1) {
         const NSUInteger count = [self updatable].count;
         content.text = count ? [NSString stringWithFormat:EL(@"updates.all.count"), (unsigned long)count] : EL(@"updates.all");
@@ -1329,6 +1428,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     const NSInteger kind = [self kind:at.section];
     if (kind == SectionLogs && at.row == 0) [self.navigationController pushViewController:[LogController new] animated:YES];
     if (kind == SectionNewer) [self.navigationController pushViewController:at.row == _switch.on ? [VersionsController new] : [NewerController new] animated:YES];
+    if (kind == SectionFile) [self chooseFile];
     if (kind == SectionFiles) [self.navigationController pushViewController:[StoredController new] animated:YES];
     if (kind == SectionLogs && at.row == 1) [self.navigationController pushViewController:[CrashController new] animated:YES];
     if (kind == SectionLogs && at.row == 2 && !_exporting) [self exportFrom:cell];
@@ -1506,6 +1606,11 @@ static NSString *const kClear = @"logs";    // a request without an app
     return YES;                             // UIKit calls application:openURL:options: after this for a launch by URL too
 }
 - (BOOL)application:(UIApplication *)app openURL:(NSURL *)url options:(NSDictionary<UIApplicationOpenURLOptionsKey,id> *)options {
+    if (url.isFileURL) {
+        EncoreController *home = [self home];
+        dispatch_async(dispatch_get_main_queue(), ^{ [home installFile:url]; });
+        return YES;
+    }
     if (hasDecryptDay() && [url.scheme.lowercaseString isEqualToString:@"encorelite"] && [url.host.lowercaseString isEqualToString:@"decrypt"]) {
         NSURLComponents *comp = [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];
         NSString *value = nil, *name = nil;
@@ -1514,21 +1619,19 @@ static NSString *const kClear = @"logs";    // a request without an app
             if ([item.name isEqualToString:@"name"]) name = item.value;
         }
         if (!value.length) value = [url.path stringByRemovingPercentEncoding];
-        UIViewController *root = self.window.rootViewController;
-        // The home screen presents the download, so it has to be the one on screen.
-        if ([root isKindOfClass:UITabBarController.class] && value.length) {
-            UITabBarController *tabs = (UITabBarController *)root; tabs.selectedIndex = 0;
-            root = tabs.viewControllers.firstObject;
-        }
-        if ([root isKindOfClass:UINavigationController.class] && value.length) {
-            [(UINavigationController *)root popToRootViewControllerAnimated:NO];
-            root = ((UINavigationController *)root).viewControllers.firstObject;
-        }
-        if ([root isKindOfClass:EncoreController.class] && value.length) {
-            dispatch_async(dispatch_get_main_queue(), ^{ [(EncoreController *)root startDecryptDownload:value name:name]; });
+        if (value.length) {
+            EncoreController *home = [self home];
+            dispatch_async(dispatch_get_main_queue(), ^{ [home startDecryptDownload:value name:name]; });
         }
     }
     return YES;
+}
+// The home screen presents the download, so it has to be the one on screen.
+- (EncoreController *)home {
+    UITabBarController *tabs = (UITabBarController *)self.window.rootViewController; tabs.selectedIndex = 0;
+    UINavigationController *first = tabs.viewControllers.firstObject;
+    [first popToRootViewControllerAnimated:NO];
+    return first.viewControllers.firstObject;
 }
 @end
 

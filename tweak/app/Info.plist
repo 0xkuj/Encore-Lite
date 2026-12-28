@@ -41,6 +41,16 @@
     <key>CFBundleURLName</key><string>dev.px86.encorelite</string>
     <key>CFBundleURLSchemes</key><array><string>encorelite</string></array>
   </dict></array>
+  <!-- "Open in Encore Lite" for IPA files (startFile in EncoreLite.m, which copies them). -->
+  <key>LSSupportsOpeningDocumentsInPlace</key>
+  <true/>
+  <key>CFBundleDocumentTypes</key>
+  <array><dict>
+    <key>CFBundleTypeName</key><string>IPA</string>
+    <key>CFBundleTypeRole</key><string>Viewer</string>
+    <key>LSHandlerRank</key><string>Alternate</string>
+    <key>LSItemContentTypes</key><array><string>com.apple.itunes.ipa</string></array>
+  </dict></array>
   <key>CFBundleIcons</key>
   <dict>
     <key>CFBundlePrimaryIcon</key>

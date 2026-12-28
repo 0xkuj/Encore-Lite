@@ -227,6 +227,20 @@ adapts it if it needs iOS 17 or 18, and removes the mark. Until then EncoreLaunc
 EncoreStore also corrects buttons with both switches off: an app installed without App Store metadata has a download button there, though it
 is on the phone. It is recognized by its bundle identifier, whose current App Store name comes from Apple's lookup service.
 
+## Apps from an IPA file
+
+"Install IPA File…" in the control app, or opening an IPA with Encore Lite in Files, installs an app that is not from the App Store the way one from
+decrypt.day is installed: iOS's own installer, a mark, then encore-patch signs and adapts it. The choice of decrypt.day downloads does not matter for it.
+Before it asks, the app reads the IPA (`EncoreReadIPA` in `tweak/app/Install.m`) and refuses:
+
+- one that needs iOS 26 or later and is still encrypted. An encrypted one for an older iOS is patched like an app from the App Store, which works
+  only if this phone may open it;
+- Apple's own apps, and one whose program is missing, damaged, universal or 32-bit;
+- one for which there is too little space: twice its size and 300 MB.
+
+It works on a copy, which is deleted afterwards; the file stays. An app that was left alone before is patched again. That an app installs does not mean
+that it opens: apps for iOS 26 count on parts of SwiftUI that the libraries do not have. `tweak/tests/ipa_files.py` checks the reading.
+
 ## Exporting an IPA
 
 "Export Patched IPA" in the control app, or `encore-patch export <bundle id>`, makes an IPA that runs without the package, and the control app opens the

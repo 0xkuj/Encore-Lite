@@ -1,4 +1,13 @@
-"home" = "Home";
+"tab.apps" = "Apps";
+"settings" = "Settings";
+"apps.search" = "Search Apps";
+"apps.notFound" = "No app of this name";
+"store.off" = "App Store compatibility is off";
+"store.off.hint" = "The App Store does not offer apps that need a newer iOS. Tap to turn it on in Settings.";
+"native" = "Hide natively supported apps";
+"native.hint" = "Leaves out apps that run on this iOS without a patch.";
+"native.one" = "1 app that needs no patch is hidden. Change this in Settings.";
+"native.many" = "%lu apps that need no patch are hidden. Change this in Settings.";
 "troubleshooting" = "Troubleshooting";
 "version" = "Version %@";
 "ok" = "OK";
@@ -11,18 +20,18 @@
 "error.setting" = "Could not change this";
 "starting" = "Starting…";
 "store.compatibility" = "App Store compatibility";
-"store.enabled" = "The App Store sees iOS 18.7, so it offers apps that need a newer iOS, up to 18. Turn this off to keep apps from updating to versions that have to be patched.";
-"store.disabled" = "The App Store sees iOS %@. Apps that need a newer one cannot be downloaded or updated. The list of updates changes the next time you open the App Store.";
+"store.enabled" = "Lets the App Store install and update apps that need up to iOS 18.";
+"store.disabled" = "The App Store sees iOS %@ and only offers apps made for it.";
 "store.downloads" = "decrypt.day downloads";
 "store.downloads.none" = "Off";
 "store.downloads.newest" = "iOS 26 and 27 apps only";
 "store.downloads.all" = "All apps";
-"store.downloads.on" = "Every app shows GET* in the App Store, which installs a decrypted copy from decrypt.day instead of Apple's.";
-"store.downloads.off" = "Downloads go through the App Store. Apps that need iOS 26 or 27 can only come from decrypt.day or a decrypted IPA file, because %@ cannot decrypt them.";
-"store.downloads.newest.hint" = "Apps whose current version needs iOS 26 or 27 show GET* in the App Store, which installs a decrypted copy from decrypt.day. All other apps come from Apple.";
+"store.downloads.on" = "Every app gets a GET* button, which installs a decrypted copy from decrypt.day.";
+"store.downloads.off" = "Apps come from Apple only. Those that need iOS 26 or later cannot be decrypted by %@.";
+"store.downloads.newest.hint" = "Apps that need iOS 26 or later get a GET* button, which installs a decrypted copy from decrypt.day.";
 "updates" = "Update patches automatically";
-"updates.on" = "When a new version of Encore Lite patches differently, it updates all patched apps by itself, one after the other.";
-"updates.off" = "After an update of Encore Lite, patched apps keep their older patch until you choose Update All Patches, or tap one and choose Update Patch. Newly installed apps are still patched by themselves.";
+"updates.on" = "Patched apps are updated by themselves after an update of Encore Lite.";
+"updates.off" = "Patched apps keep their patch until you update it in Apps. New apps are still patched by themselves.";
 
 "apps" = "Apps for a newer iOS";
 "apps.hint" = "Tap an app to patch it or to put its App Store files back.";
@@ -164,8 +173,8 @@
 "download.response" = "unexpected response (%ld)";
 "download.progress" = "Downloading… %d%% of %@";
 
-"import" = "Install IPA File…";
-"import.hint" = "Installs an app from an IPA file and patches it like the others below. The file has to be decrypted, or your own. You can also open it with Encore Lite from other apps. Only use files you trust. Apps for iOS 26 or later may not open.";
+"import" = "Import External Decrypted IPA…";
+"import.hint" = "Installs an app that is not from the App Store and patches it. The IPA has to be decrypted. Only use files you trust.";
 "import.read" = "Reading the IPA…";
 "import.copy" = "Could not read the file: %@";
 "import.invalid" = "This file is not an app iOS can read.";
@@ -194,7 +203,6 @@
 "install.start" = "Installing…";
 "install.prepareError" = "Could not prepare the installation.";
 "install.prepare" = "Preparing the app for this iPhone…";
-"updates.all" = "Update All Patches";
 "updates.all.count" = "Update All Patches (%lu)";
 "updates.all.title" = "Update all patches?";
 "updates.all.one" = "1 app is updated. It closes while it is updated.";

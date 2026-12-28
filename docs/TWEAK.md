@@ -227,9 +227,15 @@ adapts it if it needs iOS 17 or 18, and removes the mark. Until then EncoreLaunc
 EncoreStore also corrects buttons with both switches off: an app installed without App Store metadata has a download button there, though it
 is on the phone. It is recognized by its bundle identifier, whose current App Store name comes from Apple's lookup service.
 
+## The control app
+
+It has three tabs. "Apps" has the import of IPA files, the App Store's newer versions and the list: what is being patched first, then what failed or
+waits for an update, then the rest. Apps that run on this iOS without a patch (`runs`) are left out unless "Hide natively supported apps" is
+turned off in "Settings"; how many is said under the list. "Settings" has the switches, "Troubleshooting" the stored files, the previous versions and the logs.
+
 ## Apps from an IPA file
 
-"Install IPA File…" in the control app, or opening an IPA with Encore Lite in Files or another app, installs an app that is not from the App Store the way one from
+"Import External Decrypted IPA…" in the control app, or opening an IPA with Encore Lite in Files or another app, installs an app that is not from the App Store the way one from
 decrypt.day is installed: iOS's own installer, a mark, then encore-patch signs and adapts it. The choice of decrypt.day downloads does not matter for it.
 The app is in the list from the start and says there what is being done with it. It is patched before apps that wait for an update. The
 control app always asks first, and says so when the file would replace an installed app.

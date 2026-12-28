@@ -215,3 +215,17 @@
 "crashes.gone" = "The report is gone.";
 "crashes.full" = "---- full report ----";
 "crashes.unknown" = "Unknown reason";
+"stop" = "Stop";
+"stop.now" = "Stopping…";
+"stop.queued" = "Taken off the list…";
+"stop.leaves" = "If you stop now, the app keeps its App Store files and its data. Unless it works on this iOS by itself, it will not open until you patch it.";
+"stop.keeps" = "If you stop now, the app stays the way it is.";
+"stop.late" = "Its files are being changed. This takes a moment and cannot be stopped.";
+"stop.installing" = "iOS is installing the app, which cannot be stopped. You can stop when it is being patched.";
+"delete.app" = "Delete App";
+"delete.title" = "Delete %@?";
+"delete.warning" = "This deletes the app and all of its data from this device. It cannot be undone.";
+"delete.now" = "Deleting…";
+"delete.failed" = "%@ was not deleted";
+"delete.busy" = "It is being patched. Stop that first.";
+"delete.unsupported" = "This app cannot be deleted here";

@@ -10,4 +10,6 @@ NSDictionary<NSString *, NSString *> *_Nullable EncoreReadIPA(NSString *ipa, NSS
 // `chosen`: the user picked this file, so the choice of downloads does not matter, and it ends when iOS has installed the app, before it is patched.
 void EncoreInstallIPA(NSString *ipa, NSString *_Nullable itemID, NSString *_Nullable name, BOOL chosen, NSString *state,
                       void (^progress)(NSString *message), void (^completion)(NSString *_Nullable error));
+// Deletes an app with its data. Returns why it could not, or nil. Takes a few seconds: not for the main thread.
+NSString *_Nullable EncoreUninstall(NSString *identifier);
 NS_ASSUME_NONNULL_END

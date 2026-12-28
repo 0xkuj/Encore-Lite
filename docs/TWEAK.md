@@ -233,6 +233,13 @@ It has three tabs. "Apps" has the import of IPA files, the App Store's newer ver
 waits for an update, then the rest. Apps that run on this iOS without a patch (`runs`) are left out unless "Hide natively supported apps" is
 turned off in "Settings"; how many is said under the list. "Settings" has the switches, "Troubleshooting" the stored files, the previous versions and the logs.
 
+What is being done with an app can be stopped by tapping it (`stop` in `encore-choices`). `encore-patch one`, which works on that app alone, ends
+its helper, the app that was started for it and itself. That is possible until the first file of the app is changed (`finishing()`): a request that
+comes later finds the app patched and changes nothing. A stopped app is left alone until it is asked for again. An update on iOS 17 starts by
+putting the App Store's files back, so an app stopped then has those; an export or an update on iOS 16 leaves it as it was.
+
+"Delete App" has iOS uninstall the app with its data. `encore-patch` then forgets the files it kept.
+
 ## Apps from an IPA file
 
 "Import External Decrypted IPA…" in the control app, or opening an IPA with Encore Lite in Files or another app, installs an app that is not from the App Store the way one from

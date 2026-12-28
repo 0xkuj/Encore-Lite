@@ -176,6 +176,17 @@ static NSString *install(NSString *ipa, NSString *identifier, NSDictionary *meta
     return ok ? nil : [NSString stringWithFormat:EL(@"install.failed"), error.localizedDescription ?: EL(@"install.unknown")];
 }
 
+NSString *EncoreUninstall(NSString *identifier) {
+    if (!identifier.length || ELAppleIdentifier(identifier)) return EL(@"delete.unsupported");
+    id workspace = ((id (*)(id, SEL))objc_msgSend)(NSClassFromString(@"LSApplicationWorkspace"), NSSelectorFromString(@"defaultWorkspace"));
+    SEL run = NSSelectorFromString(@"uninstallApplication:withOptions:error:usingBlock:");
+    if (![workspace respondsToSelector:run]) return EL(@"delete.unsupported");
+    NSError *error = nil;
+    BOOL ok = ((BOOL (*)(id, SEL, NSString *, NSDictionary *, NSError **, id))objc_msgSend)(workspace, run, identifier, nil, &error, nil);
+    NSLog(@"encore-delete: %@ %d %@", identifier, ok, error);
+    return ok ? nil : error.localizedDescription ?: EL(@"install.unknown");
+}
+
 // encore-patch notes a failure before it starts, in case it is ended meanwhile, and removes it after. Until then it is none.
 static BOOL stillWorking(NSDictionary *failure) {
     const pid_t pid = [failure[@"pid"] intValue];
